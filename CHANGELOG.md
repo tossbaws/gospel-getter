@@ -4,6 +4,37 @@ What changed in each release of Gospel Getter, newest first. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.37.1] - 2026-11-29
+
+Two fixes: backups always hold everything as it was at one moment, and
+Go back works the first time.
+
+### Fixed
+- A full backup (**Export data…** → **Everything**, and the backup **Go
+  back** saves first) read your bookmarks, highlights, notes, findings,
+  the **Let AI agents save findings** switch and your reading position
+  one after another. A **Keep as mine** or an import landing in between
+  could leave the backup with neither the finding nor the note made from
+  it, while the app itself was right. A backup now reads everything at
+  one moment.
+- When the update check at start and a quick **Check now** overlapped,
+  **Go back** could fail right after saving its backup, saying it goes
+  back only once it has saved a backup, or that there's no earlier
+  version to go back to; trying again worked. Now a late check can't
+  undo the backup, **Check now** waits for both of its answers, and Go
+  back installs only the version its dialog named. If that version has
+  changed in the meantime, it says so and changes nothing.
+
+Going back from 2.37.1 lands on 2.37.0, which still has the old Go back
+timing, so if Go back fails once there, trying again works.
+
+Behind the scenes, it takes a fixed version of a cookie library that one
+of its components uses, though the part with the flaw was never built
+into the app, and there's some code tidying, with nothing visible.
+
+No verse changes. Backups keep the same format. Updating keeps your
+bookmarks, highlights, notes, findings, reading position and settings.
+
 ## [2.37.0] - 2026-11-23
 
 One icon everywhere: the stained-glass Chi-Rho, at every size, in the app
