@@ -13,6 +13,20 @@ no version bump, no CHANGELOG entry of their own. GitHub keeps Latest and
 the one release before it; every tag is kept. See
 [decision 0004](docs/decisions/0004-release-cadence-and-rollback.md).
 
+Releases ride a two-week train. A feature release goes out at most once
+every 14 days, and work keeps merging to `main` unreleased in between. A
+fortnight in which nothing a reader installs changed is skipped. Decision
+0004 gives the reason.
+
+A fix that can't wait ships at once, as a PATCH release, whatever the
+train's date:
+
+- lost or damaged reader data;
+- wrong scripture text;
+- a crash or a failure to start;
+- a broken install or update;
+- a security advisory that reaches the shipped app.
+
 ## The version
 
 Versions follow [Semantic Versioning](https://semver.org/), as
