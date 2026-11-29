@@ -3,7 +3,8 @@
 //! backup, its own command) and Import data…, and an import's reloads;
 //! the Export notes dialog asked for (the chooser's My notes, the
 //! palette's Export notes…); the welcome (from ☰, and the startup question
-//! boot asks); the keyboard shortcuts sheet; opening and closing the search
+//! boot asks); ☰'s Online guide and the other help pages the backend
+//! opens; the keyboard shortcuts sheet; opening and closing the search
 //! box; what the palette's commands need, and the commands it runs here;
 //! the translation changing; the Library's lists reloaded, and
 //! its notes kept for the welcome, the chooser and Export notes; Compare's
@@ -26,7 +27,7 @@
 
 use std::cell::RefCell;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{HtmlElement, HtmlOptionElement};
@@ -479,6 +480,41 @@ fn start_here() -> Option<Vec<StartRow>> {
         .ok()
 }
 
+#[derive(Serialize)]
+struct HelpPageArgs<'a> {
+    which: &'a str,
+}
+
+/// Asks the backend to open help page `which` (its `help_pages` keys) in
+/// the browser: the backend's sentence, if it couldn't.
+pub async fn open_help_page(which: &str) -> Result<(), String> {
+    let args = ipc::args(&HelpPageArgs { which }).map_err(|e| ipc::error_text(&e))?;
+    ipc::invoke_value("open_help_page", args)
+        .await
+        .map(drop)
+        .map_err(|e| ipc::error_text(&e))
+}
+
+/// ☰ → Online guide (and the palette's): the guide on the website. It has
+/// no status line of its own, so a failure is said in the toast.
+fn open_guide() {
+    spawn_local(async {
+        if let Err(text) = open_help_page("guide").await {
+            set_data_status(&text, true);
+        }
+    });
+}
+
+/// The palette's Report a problem: About's own call, with a failure said in
+/// the toast, since About is closed then.
+fn report_problem() {
+    spawn_local(async {
+        if let Err(text) = crate::about::open_problem_report().await {
+            set_data_status(&text, true);
+        }
+    });
+}
+
 /// ☰ → Show welcome; focus goes back to `return_focus`.
 fn open_welcome(return_focus: Option<HtmlElement>) {
     let Some(start_here) = start_here() else {
@@ -677,6 +713,7 @@ pub fn run_command(command: &str) {
         // closes.
         "export-notes" => open_export_notes(None),
         "export-data" => export_data(),
+        "report-problem" => report_problem(),
         _ => {}
     }
 }
@@ -730,6 +767,7 @@ pub fn mount() {
     });
     on_click("import-data-btn", import_data);
     on_click("welcome-btn", || open_welcome(by_id("menu-toggle")));
+    on_click("guide-btn", open_guide);
     on_click("shortcuts-btn", || open_shortcuts(by_id("menu-toggle")));
     on_click("search-toggle", || {
         if by_id("search-input").is_none() {

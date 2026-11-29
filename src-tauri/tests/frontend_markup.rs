@@ -1768,6 +1768,7 @@ fn header_buttons_announce_what_they_open() {
         "export-data-btn",
         "import-data-btn",
         "welcome-btn",
+        "guide-btn",
         "about-btn",
     ] {
         assert!(tag_of(item).contains(r#"role="menuitem""#), "#{item}");
@@ -3887,7 +3888,7 @@ fn the_chapter_end_uses_tested_theme_colors() {
         (".disclosure-chevron", &["color: var(--accent)"][..]),
         (".nav-hint", &["color: var(--text-dim)"][..]),
         (
-            ".nav-hint kbd,\n        .shortcut-keys kbd",
+            ".nav-hint kbd,\n        .shortcut-keys kbd,\n        .welcome-tips kbd",
             &["color: var(--text-dim)", "background: var(--option-bg)"][..],
         ),
         (
@@ -4479,9 +4480,10 @@ fn only_selectable_verses_look_clickable() {
 /// The welcome is one card: a modal dialog labelled by its title and
 /// described by its one sentence, focusable itself (focus goes there on
 /// open), with × and Skip, "Pick a look" as a radio group of two real theme
-/// previews, and "Where to start" as a list the backend fills. No pages,
-/// no Next or Back, and no key lists. Its words, its looks, its keyboard
-/// and its places to start are welcome.test.mjs's; here, its markup.
+/// previews, "Where to start" as a list the backend fills, and "Good to
+/// know" as a list of three plain lines. No pages, no Next or Back, and no
+/// key lists. Its words, its looks, its keyboard and its places to start
+/// are welcome.test.mjs's; here, its markup.
 #[test]
 fn the_welcome_is_one_accessible_card() {
     let panel = tag_of("welcome-panel");
@@ -4523,6 +4525,11 @@ fn the_welcome_is_one_accessible_card() {
     let start = tag_of("welcome-start");
     assert!(start.contains(r#"class="welcome-start""#));
     assert!(start.contains(r#"aria-labelledby="welcome-start-label""#));
+    let tips_label = tag_of("welcome-tips-label");
+    assert!(tips_label.starts_with("<h3") && tips_label.contains(r#"class="section-label""#));
+    let tips = tag_of("welcome-tips");
+    assert!(tips.starts_with("<ul") && tips.contains(r#"class="welcome-tips""#));
+    assert!(tips.contains(r#"aria-labelledby="welcome-tips-label""#));
     // The two looks are themes the theme list has, by the same names.
     let themes = select_options("theme-select");
     for (value, name) in [("chi-rho", "Chi Rho"), ("vellum", "Vellum")] {
@@ -4546,6 +4553,7 @@ fn the_welcome_uses_tested_theme_colors() {
         (".welcome-start-row", "--text"),
         (".welcome-start-title, .export-choice-name", "--accent"),
         (".welcome-start-line, .export-choice-line", "--text-dim"),
+        (".welcome-tips", "--text"),
         (".welcome-look-sample", "--accent"),
     ] {
         assert!(
@@ -5053,7 +5061,10 @@ fn the_shortcuts_sheet_is_a_modal_dialog_aa_in_every_theme() {
     assert!(item.contains(r#"role="menuitem""#) && item.contains(r#"aria-keyshortcuts="?""#));
 
     let rules = rules();
-    let caps = screen_rule(&rules, ".nav-hint kbd,\n        .shortcut-keys kbd");
+    let caps = screen_rule(
+        &rules,
+        ".nav-hint kbd,\n        .shortcut-keys kbd,\n        .welcome-tips kbd",
+    );
     for declaration in [
         "color: var(--text-dim)",
         "background: var(--option-bg)",
@@ -5084,9 +5095,10 @@ fn the_shortcuts_sheet_is_a_modal_dialog_aa_in_every_theme() {
 }
 
 /// The page never opens a web page itself: no anchor opens a new window,
-/// and each link out of the app (Release notes, Support Gospel Getter, the
-/// cross references' credits, a note's web links) is one the backend
-/// opens, through a click handler. A note's references are links in the
+/// and each link out of the app (Release notes, Support Gospel Getter,
+/// Report a problem's `mailto:`, Aa's How to set it up, the cross
+/// references' credits, a note's web links) is one the backend opens,
+/// through a click handler. A note's references are links in the
 /// app (`href="#"`), which go to a passage. The page and its Rust pieces
 /// (About, with Release notes and Support Gospel Getter, is `about.rs`; a
 /// note's links are drawn by `note_markdown.rs` and followed by
@@ -5116,11 +5128,13 @@ fn every_link_out_of_the_app_is_opened_by_the_backend() {
                 .map(|(at, _)| &source[at..at + source[at..].find('>').unwrap()]),
         );
     }
-    assert_eq!(anchors.len(), 6, "{anchors:#?}");
+    assert_eq!(anchors.len(), 8, "{anchors:#?}");
     for anchor in anchors {
         assert!(
             anchor.contains("id=\"release-notes-link\"")
                 || anchor.contains("id=\"support-link\"")
+                || anchor.contains("id=\"report-link\"")
+                || anchor.contains(r#"id="ai-setup-link""#)
                 || anchor.contains("class=\"credit-link\" data-link=")
                 || anchor.contains(r#"class=\"note-web-link\" href=\"{address}\""#)
                 || anchor.contains(r##"class=\"note-ref-link\" href=\"#\""##),
@@ -5128,8 +5142,8 @@ fn every_link_out_of_the_app_is_opened_by_the_backend() {
         );
     }
     // That each one's click goes to the backend (or, a note's reference, to
-    // its passage) is note-markdown.test.mjs's, app-version.test.mjs's and
-    // credit-links.test.mjs's.
+    // its passage) is note-markdown.test.mjs's, app-version.test.mjs's,
+    // ai-findings.test.mjs's and credit-links.test.mjs's.
 }
 
 /// A Check now that times out says what the backend says when GitHub

@@ -3,7 +3,11 @@
 //! decides), and whenever ☰ → Show welcome is chosen. It
 //! offers a look (Chi Rho or Vellum, picked through Aa's own control) and a
 //! few places to start reading (the backend's `startHere` list, which boot
-//! keeps). Closing it any way (Skip, ×, Escape, or a place to
+//! keeps), and three lines under Good to know ([`TIPS`]), each a way into
+//! the rest: a verse's card, the search box's commands and the shortcuts
+//! sheet. They're plain text, with no tab stop of their own, and say what
+//! works as Aa's "Single-key shortcuts" stands each time the card opens.
+//! Closing it any way (Skip, ×, Escape, or a place to
 //! start) records that it has been seen, in local storage beside the
 //! display settings.
 //!
@@ -24,9 +28,74 @@ use web_sys::{Element, HtmlElement, KeyboardEvent, MouseEvent};
 use crate::bridge;
 use crate::dom;
 use crate::install::{self, Install};
+use crate::preferences;
+use crate::prefs;
 
 /// The two looks, in order: the theme each applies and its name.
 const LOOKS: [(&str, &str); 2] = [("chi-rho", "Chi Rho"), ("vellum", "Vellum")];
+
+/// A piece of a Good to know line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tip {
+    Words(&'static str),
+    /// A key, drawn as a key cap, as the shortcuts sheet draws it.
+    Key(&'static str),
+    /// The "+" between two keys pressed together.
+    Plus,
+    /// A control's name, as the page labels it.
+    Name(&'static str),
+}
+
+/// The Good to know lines: with single-key shortcuts on, then off. The
+/// maintainer's own words, word for word; welcome.test.mjs reads them as
+/// the card shows them.
+pub const TIPS: [[&[Tip]; 3]; 2] = [
+    [
+        CLICK_A_VERSE,
+        &[
+            Tip::Words("Press "),
+            Tip::Key("/"),
+            Tip::Words(" to find a passage, a word or a command."),
+        ],
+        &[
+            Tip::Words("Press "),
+            Tip::Key("?"),
+            Tip::Words(" to see every key."),
+        ],
+    ],
+    [
+        CLICK_A_VERSE,
+        &[
+            Tip::Words("Press "),
+            Tip::Key("Ctrl"),
+            Tip::Plus,
+            Tip::Key("K"),
+            Tip::Words(" to find a passage, a word or a command."),
+        ],
+        &[
+            Tip::Name("Keyboard shortcuts"),
+            Tip::Words(", in the \u{2630} menu, lists every key."),
+        ],
+    ],
+];
+
+const CLICK_A_VERSE: &[Tip] = &[Tip::Words(
+    "Click a verse to copy it, bookmark it, highlight it or write a note.",
+)];
+
+/// The Good to know lines while single-key shortcuts are `on`, or off.
+fn tips(on: bool) -> [&'static [Tip]; 3] {
+    TIPS[usize::from(!on)]
+}
+
+fn tip_view(tip: Tip) -> AnyView {
+    match tip {
+        Tip::Words(words) => words.into_any(),
+        Tip::Key(key) => view! { <kbd>{key}</kbd> }.into_any(),
+        Tip::Plus => view! { <span class="key-plus" aria-hidden="true">"+"</span> }.into_any(),
+        Tip::Name(name) => view! { <strong>{name}</strong> }.into_any(),
+    }
+}
 
 /// What the welcome is told.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -63,6 +132,8 @@ struct Welcome {
     /// for another theme).
     theme: RwSignal<String>,
     start_here: RwSignal<Vec<StartRow>>,
+    /// Whether single-key shortcuts were on as it opened.
+    single_keys: RwSignal<bool>,
     return_to: StoredValue<Option<HtmlElement>, LocalStorage>,
     overlay: NodeRef<html::Div>,
     panel: NodeRef<html::Div>,
@@ -87,6 +158,8 @@ impl Welcome {
         crate::page::modal_opening(true);
         self.return_to.set_value(return_to);
         self.start_here.set(start_here);
+        self.single_keys
+            .set(prefs::on(&preferences::SINGLE_KEY_SHORTCUTS));
         self.theme.set(bridge::theme());
         self.open.set(true);
         spawn_local(async move {
@@ -218,6 +291,7 @@ pub fn WelcomeCard() -> impl IntoView {
         open: RwSignal::new(false),
         theme: RwSignal::new(String::new()),
         start_here: RwSignal::new(Vec::new()),
+        single_keys: RwSignal::new(true),
         return_to: StoredValue::new_local(None),
         overlay: NodeRef::new(),
         panel: NodeRef::new(),
@@ -295,6 +369,12 @@ pub fn WelcomeCard() -> impl IntoView {
             .collect_view()
     };
     let no_places = move || welcome.start_here.with(Vec::is_empty);
+    let tip_rows = move || {
+        tips(welcome.single_keys.get())
+            .into_iter()
+            .map(|line| view! { <li>{line.iter().copied().map(tip_view).collect_view()}</li> })
+            .collect_view()
+    };
 
     view! {
         <div
@@ -364,6 +444,10 @@ pub fn WelcomeCard() -> impl IntoView {
                         hidden=no_places
                     >
                         {start_rows}
+                    </ul>
+                    <h3 class="section-label" id="welcome-tips-label">"Good to know"</h3>
+                    <ul id="welcome-tips" class="welcome-tips" aria-labelledby="welcome-tips-label">
+                        {tip_rows}
                     </ul>
                 </div>
                 <div class="welcome-buttons modal-buttons">

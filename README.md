@@ -178,9 +178,11 @@ needed.
   windows, the button that hides or shows the sidebar), the translation
   button (the translations and Compare), **Aa** (text and display), the
   **Library** (bookmarks, highlights and notes), search and the **☰**
-  menu (export, import, the welcome, the keyboard shortcuts and **About
-  Gospel Getter**). Only one panel or popover opens at a time, and Esc
-  closes it.
+  menu (export, import, the welcome, the **Online guide** on the website,
+  the keyboard shortcuts and **About Gospel Getter**). Only one panel or
+  popover opens at a time, and Esc closes it. In About, **Report a
+  problem** opens a new message to help@chirhocode.com in your own mail
+  program, and **Open log folder** opens the folder the app's log is in.
 - **Back and forward through passages.** Back and Forward in the bar, or
   Alt+← and Alt+→, go back and forward through the passages you jumped to
   (from the picker, search, cross-references or the Library), each where
@@ -222,8 +224,11 @@ needed.
 - **A short welcome.** On a new install, one card opens over the
   chapter. **Pick a look** tries Chi Rho or Vellum on the spot (the other
   themes are under **Aa**), and **Where to start** suggests Mark, John,
-  Psalms or Genesis 1, each a click away. **Skip**, × or Esc closes it
-  where you are, and **Show welcome** in the ☰ menu opens it again.
+  Psalms or Genesis 1, each a click away. **Good to know** says, in three
+  lines, that clicking a verse copies, bookmarks, highlights or notes it,
+  which key finds a passage, a word or a command, and where every key is
+  listed. **Skip**, × or Esc closes it where you are, and **Show
+  welcome** in the ☰ menu opens it again.
   Upgrading doesn't show it.
 - **Updates from inside the app, always asked first.** When it starts,
   Gospel Getter checks GitHub Releases for a newer version and, if there
@@ -500,7 +505,11 @@ Upgrading keeps your data.
   folder (`~/.local/share/com.tossbaws.gospel-getter/logs` on Linux,
   `%LOCALAPPDATA%\com.tossbaws.gospel-getter\logs` on Windows), up to 1 MB,
   with the two before it as `gospel-getter.1.log` and `gospel-getter.2.log`.
-  `RUST_LOG` sets how much it says (for example `RUST_LOG=debug`).
+  `RUST_LOG` sets how much it says (for example `RUST_LOG=debug`). About →
+  **Open log folder** opens that folder. About → **Report a problem**
+  opens a new message in your own mail program, with the app's version and
+  your OS in its subject: the app sends nothing itself and attaches
+  nothing, so you decide what goes in it.
 - Coming from the old browser-based Gospel Getter (the local server on
   `localhost:3002`)? The first launch copies its database from
   `~/.local/share/gospel-getter/data/gospel_getter.db` (everything it has
@@ -734,8 +743,10 @@ verses and its row in `translations`), or the whole database.
   ahead and writes it with the webview's own clipboard API, with no plugin
   or extra permission.
 - **Links:** the page never opens a web page itself. Release notes, the
-  cross-references' credits and the Support link open in your browser
-  through the backend, which opens only addresses on its own fixed list.
+  cross-references' credits, the Support link, the Online guide and Aa's
+  AI set-up link open in your browser through the backend, which opens
+  only addresses on its own fixed list; so do Report a problem's message,
+  in your mail program, and the log folder, in your file manager.
   A link you put in one of your own notes opens in your browser only when
   you click it, and only if it's a web address (http or https).
 - **Content Security Policy:** the webview loads only the app's own

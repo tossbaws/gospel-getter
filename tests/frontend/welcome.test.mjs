@@ -1,5 +1,6 @@
 // The welcome: one card over the open chapter, with a look to pick (Chi
-// Rho or Vellum) and places to start reading. It opens by itself only on
+// Rho or Vellum), places to start reading and three lines under Good to
+// know. It opens by itself only on
 // a fresh install (never for anyone who saw the earlier tour), closes for
 // good by any route (Skip, ×, Escape, a place to start), keeps the
 // keyboard to itself while open, and can be reopened from the ☰ menu —
@@ -89,9 +90,10 @@ test('a fresh install opens the welcome card over the first chapter', () =>
         assert.equal($(app, 'welcome-skip').textContent, 'Skip');
         assert.equal($(app, 'welcome-close').getAttribute('aria-label'), 'Close');
 
-        // No tour left: no pages, no Next or Back, no key lists.
+        // No tour left: no pages, no Next or Back, no key lists (Good to
+        // know's few key caps aside).
         assert.equal(app.document.querySelector('.welcome-page, #welcome-next, #welcome-back, #welcome-progress'), null);
-        assert.equal(panel(app).querySelector('kbd'), null);
+        assert.ok([...panel(app).querySelectorAll('kbd')].every((k) => k.closest('#welcome-tips')));
         assert.deepEqual(app.consoleErrors, []);
     }));
 
@@ -265,6 +267,65 @@ test('the reader\'s shortcuts don\'t run while the welcome is open', () =>
         assert.equal(isOpen(app), false);
         app.key('/');
         assert.equal(app.searchPanel().hidden, false);
+    }));
+
+// ---- Good to know: three lines, plain text, after the places to start.
+
+const GOOD_TO_KNOW = {
+    on: [
+        'Click a verse to copy it, bookmark it, highlight it or write a note.',
+        'Press / to find a passage, a word or a command.',
+        'Press ? to see every key.',
+    ],
+    off: [
+        'Click a verse to copy it, bookmark it, highlight it or write a note.',
+        'Press Ctrl+K to find a passage, a word or a command.',
+        'Keyboard shortcuts, in the ☰ menu, lists every key.',
+    ],
+};
+const tips = (app) => [...$(app, 'welcome-tips').querySelectorAll('li')];
+const caps = (line) => [...line.querySelectorAll('kbd')].map((k) => k.textContent);
+
+test('Good to know: three lines after the places to start, the keys as key caps', () =>
+    withFreshApp({}, async (app) => {
+        const list = $(app, 'welcome-tips');
+        assert.equal($(app, list.getAttribute('aria-labelledby')).textContent, 'Good to know');
+        assert.equal(list.hidden, false);
+        assert.deepEqual(tips(app).map((li) => li.textContent), GOOD_TO_KNOW.on);
+        assert.deepEqual(tips(app).map(caps), [[], ['/'], ['?']]);
+        // After Where to start, before the buttons, inside the scrolling body.
+        assert.ok($(app, 'welcome-start').compareDocumentPosition(list) & app.window.Node.DOCUMENT_POSITION_FOLLOWING);
+        assert.ok(list.closest('.welcome-body'));
+        // Plain text: nothing in it to click or Tab to.
+        assert.equal(list.querySelector('a, button, input, [tabindex]'), null);
+    }));
+
+test('with single-key shortcuts off, Good to know says Ctrl+K and the ☰ menu', () =>
+    withApp({ storage: { 'gospel-getter-welcome': 'seen', 'gospel-getter-single-key-shortcuts': 'off' } }, async (app) => {
+        await booted(app);
+        app.open('menu');
+        await app.click($(app, 'welcome-btn'));
+        assert.equal(isOpen(app), true);
+        assert.deepEqual(tips(app).map((li) => li.textContent), GOOD_TO_KNOW.off);
+        assert.deepEqual(tips(app).map(caps), [[], ['Ctrl', 'K'], []]);
+        assert.equal(tips(app)[2].querySelector('strong').textContent, 'Keyboard shortcuts');
+        assert.equal(tips(app)[1].querySelector('.key-plus').getAttribute('aria-hidden'), 'true');
+
+        // Back on, and the card opened again, it says / and ?.
+        await app.key('Escape', {}, app.document.activeElement);
+        app.open('aa');
+        app.document.getElementById('single-keys-toggle').click();
+        await app.key('Escape', {}, app.document.activeElement);
+        app.open('menu');
+        await app.click($(app, 'welcome-btn'));
+        assert.deepEqual(tips(app).map((li) => li.textContent), GOOD_TO_KNOW.on);
+    }));
+
+test('with no places to start, Good to know still shows', () =>
+    withApp({ fresh: true, alter: { get_home: (home) => ({ ...home, startHere: [] }) } }, async (app) => {
+        await app.until(() => isOpen(app), 'the welcome');
+        assert.equal($(app, 'welcome-tips').hidden, false);
+        assert.deepEqual(tips(app).map((li) => li.textContent), GOOD_TO_KNOW.on);
     }));
 
 test('Show welcome in the ☰ menu opens the card, and focus returns to ☰', () =>

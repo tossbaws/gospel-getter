@@ -1424,6 +1424,31 @@
             color: var(--accent-2);
         }
 
+        /* Report a problem and Open log folder, under the links, in their
+           look: Open log folder is a button, as it opens no page. The
+           address is plain text, for a reader with no mail program to
+           copy. */
+        .about-links.about-help {
+            margin-top: 0.5rem;
+            padding-top: 0;
+            border-top: none;
+        }
+
+        .about-links button {
+            padding: 0;
+            font: inherit;
+            color: var(--accent-2);
+            text-decoration: underline;
+            background: none;
+            border: none;
+            cursor: pointer;
+        }
+
+        .about-address {
+            display: block;
+            margin-top: 0.3rem;
+        }
+
         /* Export and import results: a small notice at the foot of the
            window that fades away. --text on the opaque --option-bg, AA in
            every theme. It stays in the page, empty or faded, so screen
@@ -1662,6 +1687,16 @@
             line-height: 1.4;
             color: var(--text-dim);
             margin: 0.35rem 0 0.6rem;
+        }
+
+        /* Aa's How to set it up, under the AI agents switch's note: a
+           quiet link, as About's are. */
+        .ai-setup {
+            margin-top: 0;
+        }
+
+        .ai-setup a {
+            color: var(--accent-2);
         }
 
         .data-status {
@@ -2113,6 +2148,20 @@
             display: block;
             font-size: 0.85rem;
             color: var(--text-dim);
+        }
+
+        /* Good to know: plain lines, no tab stops, with key caps drawn
+           as the shortcuts sheet draws them. */
+        .welcome-tips {
+            margin: 0 0 0.6rem;
+            padding-left: 1.1rem;
+            font-size: 0.85rem;
+            line-height: 1.7;
+            color: var(--text);
+        }
+
+        .welcome-tips strong {
+            font-weight: 600;
         }
 
         .welcome-buttons {
@@ -2956,6 +3005,8 @@
         .panel-close:focus-visible,
         .library-tab:focus-visible,
         .about-links a:focus-visible,
+        .about-links button:focus-visible,
+        .ai-setup a:focus-visible,
         .search-input:focus-visible,
         .note-search:focus-visible,
         .search-more:focus-visible,
@@ -4955,7 +5006,8 @@
         }
 
         .nav-hint kbd,
-        .shortcut-keys kbd {
+        .shortcut-keys kbd,
+        .welcome-tips kbd {
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -5454,6 +5506,7 @@
                         <span class="section-label" id="ai-agents-label">AI agents</span>
                         <label class="update-check-option ai-findings-option"><input type="checkbox" id="ai-findings-toggle" role="switch" aria-describedby="ai-findings-note"> Let AI agents save findings</label>
                         <p id="ai-findings-note" class="section-note">An AI agent you ask, such as Claude, can then mark each verse it finds for you here, with your request, for you to read for yourself; it can&rsquo;t change your notes, bookmarks or highlights.</p>
+                        <p class="section-note ai-setup"><a id="ai-setup-link" href="https://github.com/tossbaws/gospel-getter/blob/main/README.md#use-with-ai-agents" title="Opens in your browser">How to set it up</a> <span id="ai-setup-status" class="data-status" role="status" aria-live="polite"></span></p>
                     </div>
                 </div>
             </div>
@@ -5467,6 +5520,7 @@
                 <button type="button" id="import-data-btn" class="menu-item" role="menuitem" tabindex="-1" title="Load a Gospel Getter backup from this or another computer">Import data…</button>
                 <div class="menu-separator" role="separator"></div>
                 <button type="button" id="welcome-btn" class="menu-item" role="menuitem" tabindex="-1">Show welcome</button>
+                <button type="button" id="guide-btn" class="menu-item" role="menuitem" tabindex="-1" title="Opens the guide in your browser">Online guide</button>
                 <button type="button" id="shortcuts-btn" class="menu-item" role="menuitem" tabindex="-1" aria-keyshortcuts="?">Keyboard shortcuts</button>
                 <button type="button" id="about-btn" class="menu-item" role="menuitem" tabindex="-1">About Gospel Getter</button>
             </div>

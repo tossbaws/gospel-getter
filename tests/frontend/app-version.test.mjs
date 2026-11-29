@@ -2,8 +2,9 @@
 // reports about itself (which must be the one tauri.conf.json declares),
 // Updates, a Release notes link to that version's release page, and a
 // Support Gospel Getter link to the Ko-fi page, both of which the backend
-// opens. The version line stays quietly empty, and the Release notes link
-// hidden, if the version can't be read.
+// opens, and Report a problem and Open log folder under them. The version
+// line stays quietly empty, and the Release notes link hidden, if the
+// version can't be read.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -107,6 +108,60 @@ test('a Support Gospel Getter page that can’t be opened says so', () =>
         assert.equal($(app, 'support-status').hidden, false);
     }));
 
+test('Report a problem asks the backend for the message, with nothing from the page; the address is there as text', () =>
+    withApp({}, async (app) => {
+        await app.idle(0, 'get_app_version');
+        app.open('about');
+        const report = $(app, 'report-link');
+        assert.equal(report.textContent, 'Report a problem');
+        assert.equal(report.getAttribute('href'), 'mailto:help@chirhocode.com');
+        assert.ok(report.closest('#about-panel .about-links'), 'among About’s links');
+        assert.equal($(app, 'help-address').textContent, 'Or write to help@chirhocode.com.');
+
+        const before = app.calls.length;
+        const click = new app.window.MouseEvent('click', { bubbles: true, cancelable: true });
+        report.dispatchEvent(click);
+        assert.ok(click.defaultPrevented, 'the page doesn’t open the address itself');
+        await app.idle(before, 'open_problem_report');
+        const calls = app.calls.slice(before).filter((c) => c.cmd === 'open_problem_report');
+        assert.equal(calls.length, 1);
+        assert.deepEqual(Object.keys(calls[0].args), []);
+        assert.equal($(app, 'report-status').textContent, '');
+        assert.equal(app.surface('about').hidden, false, 'About stays open');
+    }));
+
+test('a mail program that can’t be opened says so beside Report a problem', () =>
+    withApp({ failing: { open_problem_report: 'Couldn’t open your mail program.' } }, async (app) => {
+        await app.idle(0, 'get_app_version');
+        app.open('about');
+        const before = app.calls.length;
+        app.click($(app, 'report-link'));
+        await app.idle(before, 'open_problem_report');
+        assert.equal($(app, 'report-status').textContent, 'Couldn’t open your mail program.');
+    }));
+
+test('Open log folder asks the backend, and says why if it can’t', () =>
+    withApp({}, async (app) => {
+        await app.idle(0, 'get_app_version');
+        app.open('about');
+        const button = $(app, 'log-folder-btn');
+        assert.equal(button.tagName, 'BUTTON');
+        assert.equal(button.textContent, 'Open log folder');
+        let before = app.calls.length;
+        app.click(button);
+        await app.idle(before, 'open_log_folder');
+        const calls = app.calls.slice(before).filter((c) => c.cmd === 'open_log_folder');
+        assert.equal(calls.length, 1);
+        assert.deepEqual(Object.keys(calls[0].args), []);
+        assert.equal($(app, 'log-folder-status').textContent, '');
+
+        app.failCommand('open_log_folder', 'There’s no log folder on this computer yet.');
+        before = app.calls.length;
+        app.click(button);
+        await app.idle(before, 'open_log_folder');
+        assert.equal($(app, 'log-folder-status').textContent, 'There’s no log folder on this computer yet.');
+    }));
+
 test('Check now in About works, and About keeps the keyboard while open', () =>
     withApp({}, async (app) => {
         await app.idle(0, 'get_app_version');
@@ -117,8 +172,8 @@ test('Check now in About works, and About keeps the keyboard while open', () =>
         assert.equal($(app, 'update-check-status').textContent, `Gospel Getter ${VERSION} is the latest version.`);
 
         // Modal: Tab wraps, shortcuts wait, the page behind can't be clicked away to.
-        // Support Gospel Getter is About's last control.
-        const last = supportLink(app);
+        // Open log folder is About's last control.
+        const last = $(app, 'log-folder-btn');
         last.focus();
         assert.ok(app.key('Tab', {}, last).defaultPrevented);
         assert.equal(app.document.activeElement, $(app, 'about-close'));
@@ -177,9 +232,9 @@ test('D2-02: focus that got outside About comes back in with Tab', () =>
         assert.equal(app.document.activeElement, $(app, 'menu-toggle'));
         const back = await app.key('Tab', { shiftKey: true }, $(app, 'menu-toggle'));
         assert.ok(back.defaultPrevented);
-        assert.equal(app.document.activeElement, supportLink(app), 'the last control');
+        assert.equal(app.document.activeElement, $(app, 'log-folder-btn'), 'the last control');
         // Inside, Tab wraps as before.
-        assert.ok(app.key('Tab', {}, supportLink(app)).defaultPrevented);
+        assert.ok(app.key('Tab', {}, $(app, 'log-folder-btn')).defaultPrevented);
         assert.equal(app.document.activeElement, $(app, 'about-close'));
         assert.equal(app.surface('about').hidden, false);
     }));

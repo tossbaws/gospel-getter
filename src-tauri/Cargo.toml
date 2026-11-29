@@ -80,9 +80,10 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 # (Windows) and .tar.gz (AppImage) update bundles. Ours are published as they
 # are (`createUpdaterArtifacts: true`): the .exe, .msi, .AppImage and .deb.
 tauri-plugin-updater = { version = "~2.13", default-features = false, features = ["rustls-tls", "system-proxy"] }
-# Opens a fixed URL in the system browser, as tauri-plugin-opener's
-# `open_url` does on the desktop (with the same feature), without the
-# plugin's D-Bus dependency for revealing files, which the app never does.
+# Opens a fixed URL in the system browser (a `mailto:` in the mail program,
+# the log folder in the file manager), as tauri-plugin-opener's `open_url`
+# does on the desktop (with the same feature), without the plugin's D-Bus
+# dependency for revealing files, which the app never does.
 open = { version = "5", features = ["shellexecute-on-windows"] }
 # The window comes back where it was (see `window.rs`).
 tauri-plugin-window-state = "~2.5"

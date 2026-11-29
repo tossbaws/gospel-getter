@@ -4,7 +4,9 @@
 
 pub mod commands;
 pub mod credit_links;
+pub mod help_pages;
 pub mod log_file;
+pub mod problem_report;
 #[cfg(test)]
 mod reader_data_tests;
 #[cfg(test)]
@@ -66,8 +68,9 @@ pub fn run() {
         // file-system permission.
         .plugin(tauri_plugin_dialog::init())
         // Updates, likewise used only from Rust (see `updater`). The
-        // releases page and the credit links open through the `open` crate,
-        // also only from Rust, so nothing takes over link clicks in the page.
+        // releases page, the credit and help links, Report a problem's
+        // message and the log folder open through the `open` crate, also
+        // only from Rust, so nothing takes over link clicks in the page.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::PendingUpdate::default())
         .setup(move |app| {
@@ -155,6 +158,9 @@ pub fn invoke_handler<R: tauri::Runtime>()
         updater::open_release_notes,
         credit_links::open_credit_link,
         support_link::open_support_page,
+        help_pages::open_help_page,
+        problem_report::open_problem_report,
+        problem_report::open_log_folder,
         web_link::open_web_link,
     ]
 }
@@ -846,6 +852,8 @@ mod ipc_tests {
     struct Asked {
         chosen: Option<PathBuf>,
         opened: Vec<String>,
+        log_folder: PathBuf,
+        folders_opened: Vec<PathBuf>,
         restarted: bool,
         previous: Option<ScriptedPrevious>,
         held: Option<HeldPrevious>,
@@ -862,8 +870,9 @@ mod ipc_tests {
 
     /// A [`BridgeScript`] like the frontend tests' bridge's: its file dialogs
     /// answer `Asked::chosen`, its clock is 2026-02-28 20:00 UTC in UTC+10
-    /// (Mar 1 there), its browser only notes what it's asked to open, a
-    /// check finds 9.9.9, `previous.json` names `Asked::previous` (or the
+    /// (Mar 1 there), its browser and file manager only note what they're
+    /// asked to open, its log folder is `Asked::log_folder`, a check finds
+    /// 9.9.9, `previous.json` names `Asked::previous` (or the
     /// held answer, `Asked::held`), and an install sends two events, then
     /// fails as not verified.
     struct TestScript(Arc<Mutex<Asked>>);
@@ -890,6 +899,15 @@ mod ipc_tests {
         fn open_in_browser(&self, url: &str) -> std::io::Result<()> {
             self.asked().opened.push(url.to_string());
             Ok(())
+        }
+
+        fn open_folder(&self, dir: &std::path::Path) -> std::io::Result<()> {
+            self.asked().folders_opened.push(dir.to_path_buf());
+            Ok(())
+        }
+
+        fn log_folder(&self) -> PathBuf {
+            self.asked().log_folder.clone()
         }
 
         fn check_for_update(&self) -> ScriptedCheck {
@@ -974,7 +992,7 @@ mod ipc_tests {
 
     /// With the frontend tests' bridge's script set, the commands that need
     /// what the mock runtime doesn't have (a file dialog, the browser, the
-    /// clock, the updater) ask it instead, through the same IPC, and go on
+    /// file manager, the clock, the updater) ask it instead, through the same IPC, and go on
     /// with their own logic: the app's rules for links, its messages, its
     /// export and import. A progress `Channel` works on the mock runtime,
     /// its messages reaching the channel interceptor.
@@ -1037,6 +1055,9 @@ mod ipc_tests {
             ("open_release_notes", json!({})),
             ("open_support_page", json!({})),
             ("open_credit_link", json!({ "which": "cc-by" })),
+            ("open_help_page", json!({ "which": "guide" })),
+            ("open_help_page", json!({ "which": "ai-setup" })),
+            ("open_problem_report", json!({})),
             ("open_web_link", json!({ "url": "https://example.com" })),
         ] {
             assert_eq!(invoke(&webview, cmd, args), Ok(Value::Null), "{cmd}");
@@ -1058,15 +1079,43 @@ mod ipc_tests {
             Err(json!(crate::credit_links::messages::UNKNOWN_LINK))
         );
         assert_eq!(
+            invoke(
+                &webview,
+                "open_help_page",
+                json!({ "which": "https://example.com" })
+            ),
+            Err(json!(crate::credit_links::messages::UNKNOWN_LINK))
+        );
+        assert_eq!(
             asked.lock().expect("asked").opened,
             [
                 crate::updater::RELEASES_PAGE.to_string(),
                 crate::updater::release_notes_page(env!("CARGO_PKG_VERSION")),
                 crate::support_link::SUPPORT_PAGE.to_string(),
                 "https://creativecommons.org/licenses/by/4.0/".to_string(),
+                crate::help_pages::GUIDE_PAGE.to_string(),
+                crate::help_pages::AI_SETUP_PAGE.to_string(),
+                crate::problem_report::problem_report_mailto(
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS
+                ),
                 "https://example.com/".to_string(),
             ]
         );
+
+        // The file manager: the log folder opens if it's there.
+        let folder = db.path().parent().expect("its folder").to_path_buf();
+        asked.lock().expect("asked").log_folder = folder.clone();
+        assert_eq!(
+            invoke(&webview, "open_log_folder", json!({})),
+            Ok(Value::Null)
+        );
+        asked.lock().expect("asked").log_folder = folder.join("no-logs-here");
+        assert_eq!(
+            invoke(&webview, "open_log_folder", json!({})),
+            Err(json!(crate::problem_report::messages::NO_LOG_FOLDER))
+        );
+        assert_eq!(asked.lock().expect("asked").folders_opened, [folder]);
 
         // The updater: the check finds what's scripted; the install sends
         // its progress through the Channel, then fails with the app's words.

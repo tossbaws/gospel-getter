@@ -32,8 +32,8 @@
 //! controls the palette's commands click as a reader would, by id
 //! (`#compare-btn`, `#reader-mode-btn`, `#reader-exit`,
 //! `#random-chapter-btn`, `#sidebar-toggle`, `#import-data-btn`,
-//! `#welcome-btn`, `#about-btn` then `#update-check-btn`, `#library-toggle`
-//! then a `#library-tab-*`),
+//! `#welcome-btn`, `#guide-btn`, `#about-btn` then `#update-check-btn`,
+//! `#library-toggle` then a `#library-tab-*`),
 //! or a `[data-value]` choice in `#layout-choices`, `#width-choices` or
 //! `#theme-choices`.
 //!

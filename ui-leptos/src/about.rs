@@ -2,7 +2,9 @@
 //! app's icon, name and version, its Updates section (`updates`), the texts
 //! it credits, a Release notes link to this version's release page, and a
 //! Support Gospel Getter link to the Ko-fi page, both of which the backend
-//! opens.
+//! opens. Under them, Report a problem, which the backend opens as a new
+//! message in the reader's mail program (`problem_report`), the address
+//! itself as text for a reader with none, and Open log folder.
 //!
 //! About is one of the page's surfaces: `surfaces` opens and closes it,
 //! keeps one surface open at a time, puts focus on its close button and
@@ -21,7 +23,7 @@ use wasm_bindgen::JsValue;
 use web_sys::{HtmlElement, KeyboardEvent, MouseEvent};
 
 use crate::bridge;
-use crate::constants::SUPPORT_PAGE;
+use crate::constants::{HELP_ADDRESS, SUPPORT_PAGE};
 use crate::dom;
 use crate::ipc;
 use crate::overlays::Overlay;
@@ -38,6 +40,15 @@ fn release_notes_page(version: &str) -> String {
 /// The cross-references' credit, after the bundled texts'.
 const CROSS_REFERENCES_CREDIT: &str =
     "Cross-references from OpenBible.info, selected and reformatted, CC BY 4.0";
+
+/// Asks the backend for Report a problem's new message (About's link, and
+/// the palette's command): the backend's sentence, if it couldn't.
+pub async fn open_problem_report() -> Result<(), String> {
+    ipc::invoke_value("open_problem_report", JsValue::UNDEFINED)
+        .await
+        .map(drop)
+        .map_err(|e| ipc::error_text(&e))
+}
 
 /// While About is open, every key is its own: on `window`, capturing, so a
 /// key from outside About reaches it first, and stopped there, so the
@@ -105,6 +116,8 @@ pub fn AboutAndUpdates() -> impl IntoView {
 
     let notes_status = RwSignal::new(String::new());
     let support_status = RwSignal::new(String::new());
+    let report_status = RwSignal::new(String::new());
+    let log_folder_status = RwSignal::new(String::new());
     let panel = NodeRef::<html::Div>::new();
     dom::on_window_keydown(move |event: KeyboardEvent| on_keydown(panel, &event));
 
@@ -128,6 +141,24 @@ pub fn AboutAndUpdates() -> impl IntoView {
         spawn_local(async move {
             if let Err(e) = ipc::invoke_value("open_support_page", JsValue::UNDEFINED).await {
                 support_status.set(ipc::error_text(&e));
+            }
+        });
+    };
+    let report_problem = move |event: MouseEvent| {
+        // The backend builds the message: the page passes nothing.
+        event.prevent_default();
+        report_status.set(String::new());
+        spawn_local(async move {
+            if let Err(text) = open_problem_report().await {
+                report_status.set(text);
+            }
+        });
+    };
+    let open_log_folder = move |_| {
+        log_folder_status.set(String::new());
+        spawn_local(async move {
+            if let Err(e) = ipc::invoke_value("open_log_folder", JsValue::UNDEFINED).await {
+                log_folder_status.set(ipc::error_text(&e));
             }
         });
     };
@@ -215,6 +246,33 @@ pub fn AboutAndUpdates() -> impl IntoView {
                     " "
                     <span id="support-status" class="data-status" role="status" aria-live="polite">
                         {move || support_status.get()}
+                    </span>
+                </p>
+                <p class="about-links about-help">
+                    <a id="report-link" href=format!("mailto:{HELP_ADDRESS}") on:click=report_problem>
+                        "Report a problem"
+                    </a>
+                    " "
+                    <span id="report-status" class="data-status" role="status" aria-live="polite">
+                        {move || report_status.get()}
+                    </span>
+                    <span aria-hidden="true">" · "</span>
+                    <button type="button" id="log-folder-btn" on:click=open_log_folder>
+                        "Open log folder"
+                    </button>
+                    " "
+                    <span
+                        id="log-folder-status"
+                        class="data-status"
+                        role="status"
+                        aria-live="polite"
+                    >
+                        {move || log_folder_status.get()}
+                    </span>
+                    <span id="help-address" class="about-address">
+                        "Or write to "
+                        {HELP_ADDRESS}
+                        "."
                     </span>
                 </p>
             </div>

@@ -26,8 +26,10 @@
 //!   path, or `null` for the reader cancelling; a folder, for the notes
 //!   export's one file per book); the export and import logic behind it is
 //!   the app's own, reading and writing real files.
-//! - Nothing opens in a browser; the app's own rules (`web_link`,
-//!   `credit_links`) still accept or refuse a link.
+//! - Nothing opens in a browser, a mail program or a file manager; the
+//!   app's own rules (`web_link`, `credit_links`, `help_pages`) still
+//!   accept or refuse a link. The database's folder stands in for the
+//!   app's log folder.
 //! - Updates are scripted with `__set_update`: what `check_for_update`
 //!   answers (no update, an update, a problem, or nothing at all: `{
 //!   noAnswer: true }`) and what `install_update` does (the progress events
@@ -207,9 +209,13 @@ fn problem(name: &str) -> anyhow::Result<Problem> {
     })
 }
 
-/// The bridge's stand-ins for the file dialogs, the browser, the clock
-/// and the updater, which the mock runtime doesn't have.
-struct Script;
+/// The bridge's stand-ins for the file dialogs, the browser, the file
+/// manager, the clock and the updater, which the mock runtime doesn't
+/// have.
+struct Script {
+    /// The database's folder, standing in for the app's log folder.
+    log_folder: PathBuf,
+}
 
 impl BridgeScript for Script {
     fn choose_file(&self) -> Result<Option<PathBuf>, String> {
@@ -227,6 +233,14 @@ impl BridgeScript for Script {
     /// tests check.
     fn open_in_browser(&self, _url: &str) -> std::io::Result<()> {
         Ok(())
+    }
+
+    fn open_folder(&self, _dir: &Path) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn log_folder(&self) -> PathBuf {
+        self.log_folder.clone()
     }
 
     fn check_for_update(&self) -> ScriptedCheck {
@@ -657,6 +671,10 @@ fn main() -> anyhow::Result<()> {
     if let Some(extra) = args.next() {
         bail!("{USAGE}, with nothing after it: {}", extra.display());
     }
+    let log_folder = path
+        .parent()
+        .map(Path::to_path_buf)
+        .context("the database path has no folder")?;
     let (pool, state) = tauri::async_runtime::block_on(async {
         let template = template().await?;
         copy_new(&template, &path)?;
@@ -675,7 +693,7 @@ fn main() -> anyhow::Result<()> {
     // `lib.rs`'s `ipc_tests` build it; the bridge's script stands in for
     // what the mock runtime lacks.
     let app = mock_builder()
-        .manage(state.with_bridge_script(Script))
+        .manage(state.with_bridge_script(Script { log_folder }))
         .manage(updater::PendingUpdate::default())
         .invoke_handler(gospel_getter_lib::invoke_handler())
         .channel_interceptor(|_, channel, _, body| channel_line(channel, body))
