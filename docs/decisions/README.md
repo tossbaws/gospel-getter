@@ -9,7 +9,7 @@ The "D" numbers in some records are the maintainer's own decision log's.
 - [0001](0001-scripture-text-is-never-altered.md): scripture text is never altered.
 - [0002](0002-the-ai-rule.md): agents find and quote scripture, never interpret it; findings are the only agent write.
 - [0003](0003-leptos-hybrid.md): the UI is a Leptos and hand-built DOM hybrid; watch the wasm size (D23).
-- [0004](0004-release-cadence-and-rollback.md): a version ships only when the app or CLI changes; GitHub keeps two releases (D21).
+- [0004](0004-release-cadence-and-rollback.md): a version ships only when the app or CLI changes, at most once every 14 days but for urgent fixes; GitHub keeps two releases (D21).
 - [0005](0005-qa-issues.md): one QA issue per release: the standing four plus one check per change (D22).
 - [0006](0006-window-title.md): the window title is always "Gospel Getter" (D24).
 - [0007](0007-schema-evolution.md): schema steps, compatibility both ways, and Rust owning the limits.
