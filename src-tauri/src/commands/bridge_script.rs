@@ -1,5 +1,6 @@
 //! What the frontend tests' bridge (`examples/frontend_bridge.rs`) answers
-//! in place of the system: the native file dialogs, the system browser, the
+//! in place of the system: the native file dialogs, the system browser
+//! (and mail program), the file manager and the app's log folder, the
 //! computer's clock and the updater (Go back's `previous.json` and its
 //! backup's folder too).
 //!
@@ -8,7 +9,7 @@
 //! [`BridgeScript`] it sets on the state (`AppState::with_bridge_script`).
 //! The app never sets one.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, Utc};
@@ -26,8 +27,17 @@ pub trait BridgeScript: Send + Sync {
     /// Now, and the time zone the notes export reads dates in.
     fn clock(&self) -> (DateTime<Utc>, FixedOffset);
 
-    /// Open `url` in the system browser.
+    /// Open `url` in the system browser (or, a `mailto:`, the mail
+    /// program).
     fn open_in_browser(&self, url: &str) -> std::io::Result<()>;
+
+    /// Open folder `dir` in the system's file manager.
+    fn open_folder(&self, dir: &Path) -> std::io::Result<()>;
+
+    /// The folder About's Open log folder opens, in place of the app's log
+    /// folder, which the mock runtime's paths would put in the computer's
+    /// own data folder.
+    fn log_folder(&self) -> PathBuf;
 
     /// What a check for updates finds, and how long it may take.
     fn check_for_update(&self) -> ScriptedCheck;

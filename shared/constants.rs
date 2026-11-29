@@ -12,3 +12,9 @@ pub const HIGHLIGHT_COLORS: [&str; 4] = ["yellow", "green", "blue", "pink"];
 /// address: the page never sends a URL, and the backend's
 /// `open_support_page` only ever opens this one.
 pub const SUPPORT_PAGE: &str = "https://ko-fi.com/crcllc";
+
+/// Where About's "Report a problem" writes to, and the address About shows
+/// as text for a reader with no mail program: the page never sends the
+/// message's address, and the backend's `open_problem_report` builds it
+/// from this one.
+pub const HELP_ADDRESS: &str = "help@chirhocode.com";

@@ -26,6 +26,8 @@
 //! focusable throughout. A save that fails is undone, and said, only if
 //! nothing newer has happened since; a read asked for while a save is on
 //! its way (Aa opened again, an import) is made once the saves are done.
+//! Under it, How to set it up, the README's section on AI agents, which the
+//! backend opens (`help_pages`); its status line says why, if it couldn't.
 
 use std::cell::RefCell;
 
@@ -509,10 +511,28 @@ async fn save_switch(first: (bool, Claim)) {
     }
 }
 
-/// Listens to the switch, and reads it once.
+/// Listens to the switch, and reads it once; and to How to set it up.
 pub fn mount() {
     if let Some(input) = switch() {
         dom::on(&input, "change", |_| on_switch());
         draw_switch();
+    }
+    if let Some(link) = bridge::document().and_then(|d| d.get_element_by_id("ai-setup-link")) {
+        dom::on_click(&link, |event| {
+            // The backend opens the page the link shows; the page names
+            // only its key.
+            event.prevent_default();
+            let status = bridge::document().and_then(|d| d.get_element_by_id("ai-setup-status"));
+            if let Some(status) = &status {
+                status.set_text_content(None);
+            }
+            spawn_local(async move {
+                if let Err(text) = crate::page::open_help_page("ai-setup").await
+                    && let Some(status) = status
+                {
+                    status.set_text_content(Some(&text));
+                }
+            });
+        });
     }
 }

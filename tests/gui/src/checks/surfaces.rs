@@ -596,6 +596,10 @@ impl Run<'_> {
             (Key::Home, "Home", "#export-data-btn"),
             (Key::Up, "↑", "#about-btn"),
             (Key::Up, "↑", "#shortcuts-btn"),
+            // Online guide, between Show welcome and Keyboard shortcuts:
+            // passed over, as Enter on it would start the browser.
+            (Key::Up, "↑", "#guide-btn"),
+            (Key::Down, "↓", "#shortcuts-btn"),
         ] {
             self.ui.press(&format!("press {name}"), key).await?;
             self.surfaces_are(

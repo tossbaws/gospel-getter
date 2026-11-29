@@ -440,3 +440,32 @@ test('Export notes leaves the findings out', () =>
         assert.ok(file.includes('Mine.'), file);
         assert.ok(!file.includes('Found by') && !file.includes('grief') && !file.includes('11:33'), file);
     }));
+
+test('Aa’s How to set it up, under the switch, is the README’s AI section, opened by the backend', async () => {
+    await withFindings({ readerMode: false }, async (app) => {
+        app.open('aa');
+        await app.idle();
+        const link = app.document.getElementById('ai-setup-link');
+        assert.equal(link.textContent, 'How to set it up');
+        assert.equal(link.getAttribute('title'), 'Opens in your browser');
+        assert.equal(link.getAttribute('href'), 'https://github.com/tossbaws/gospel-getter/blob/main/README.md#use-with-ai-agents');
+        assert.ok(link.closest('.ai-agents-section'));
+        const note = app.document.getElementById('ai-findings-note');
+        assert.ok(note.compareDocumentPosition(link) & app.window.Node.DOCUMENT_POSITION_FOLLOWING, 'under the note');
+
+        let before = app.calls.length;
+        const click = new app.window.MouseEvent('click', { bubbles: true, cancelable: true });
+        link.dispatchEvent(click);
+        assert.ok(click.defaultPrevented, 'the page doesn’t navigate itself');
+        await app.idle(before, 'open_help_page');
+        const calls = app.calls.slice(before).filter((c) => c.cmd === 'open_help_page');
+        assert.deepEqual(calls.map((c) => c.args.which), ['ai-setup']);
+        assert.equal(app.document.getElementById('ai-setup-status').textContent, '');
+
+        app.failCommand('open_help_page', 'Couldn’t open the link in your browser.');
+        before = app.calls.length;
+        app.click(link);
+        await app.idle(before, 'open_help_page');
+        assert.equal(app.document.getElementById('ai-setup-status').textContent, 'Couldn’t open the link in your browser.');
+    });
+});

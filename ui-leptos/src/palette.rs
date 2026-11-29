@@ -400,12 +400,28 @@ pub fn commands(state: &PaletteState) -> Vec<Command> {
         click("welcome-btn"),
     );
     add(
+        "guide".into(),
+        "Online guide".into(),
+        "",
+        "help manual how",
+        None,
+        click("guide-btn"),
+    );
+    add(
         "about".into(),
         "About Gospel Getter".into(),
         "",
         "version credits",
         None,
         click("about-btn"),
+    );
+    add(
+        "report-problem".into(),
+        "Report a problem".into(),
+        "",
+        "bug help email contact support",
+        None,
+        page("report-problem"),
     );
     add(
         "check-updates".into(),
@@ -703,9 +719,9 @@ mod tests {
             assert!(list[..i].iter().all(|o| o.id != c.id), "{} twice", c.id);
         }
         // 2 + 3 notes beside the text + 2 layouts + 2 widths + 3 sizes + 2
-        // themes + 3 translations + 2 to compare with + 21 more (one pane:
+        // themes + 3 translations + 2 to compare with + 23 more (one pane:
         // neither Switch pane nor Close the second pane).
-        assert_eq!(list.len(), 40);
+        assert_eq!(list.len(), 42);
         let ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(
             &ids[..9],
@@ -1026,6 +1042,8 @@ mod tests {
         assert_eq!(find(&list, "library-notes").run, Run::Library("notes"));
         assert_eq!(find(&list, "check-updates").run, Run::CheckUpdates);
         assert_eq!(find(&list, "back").run, page("back"));
+        assert_eq!(find(&list, "guide").run, Run::Click("guide-btn"));
+        assert_eq!(find(&list, "report-problem").run, page("report-problem"));
     }
 
     /// Export notes… and Export data… keep their labels, words, reasons and

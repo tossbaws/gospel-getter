@@ -147,7 +147,7 @@ test('">" lists commands only, without searching', () =>
         await type(app, '> theme ma');
         assert.deepEqual(commandLabels(app), ['Theme: Matrix']);
         await type(app, '>');
-        assert.equal(commandLabels(app).length, 48);
+        assert.equal(commandLabels(app).length, 50);
         assert.equal(commandLabels(app)[0], 'Compare on');
         assert.equal(commandLabels(app).at(-1), 'Keyboard shortcuts');
         await type(app, '>nothing like this');
@@ -545,4 +545,39 @@ test('Copy chapter and Copy chapter as… from the palette', () =>
         assert.ok(menu.hidden);
         assert.equal(app.document.activeElement, app.document.querySelector('.chapter-copy-btn'));
         await settle();
+    }));
+
+test('Online guide and Report a problem run what their controls run; a failure is said in the toast', () =>
+    withApp({}, async (app) => {
+        // Online guide clicks ☰'s item.
+        const spy = spyClicks(app.document.getElementById('guide-btn'));
+        await type(app, 'online guide');
+        let before = app.calls.length;
+        await enter(app);
+        assert.equal(spy.count, 1);
+        await app.idle(before, 'open_help_page');
+        assert.deepEqual(app.calls.slice(before).filter((c) => c.cmd === 'open_help_page').map((c) => c.args.which), ['guide']);
+        await type(app, 'manual');
+        assert.equal(commandLabels(app)[0], 'Online guide', 'found by its words');
+        app.key('Escape', {}, input(app));
+
+        // Report a problem, with About closed: About's own call, and a
+        // failure in the toast.
+        await type(app, 'report');
+        assert.equal(commandLabels(app)[0], 'Report a problem');
+        before = app.calls.length;
+        await enter(app);
+        await app.idle(before, 'open_problem_report');
+        const calls = app.calls.slice(before).filter((c) => c.cmd === 'open_problem_report');
+        assert.equal(calls.length, 1);
+        assert.deepEqual(Object.keys(calls[0].args), []);
+        assert.ok(app.surface('about').hidden, 'About stays closed');
+
+        app.failCommand('open_problem_report', 'Couldn’t open your mail program.');
+        await type(app, 'bug');
+        assert.equal(commandLabels(app)[0], 'Report a problem', 'found by its words');
+        before = app.calls.length;
+        await enter(app);
+        await app.idle(before, 'open_problem_report');
+        assert.equal(app.toast().textContent, 'Couldn’t open your mail program.');
     }));

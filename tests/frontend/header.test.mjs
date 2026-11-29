@@ -493,7 +493,7 @@ test('☰ is a menu: arrows, Home and End move, Tab and Escape close, and arrows
         assert.equal(menu.getAttribute('aria-label'), 'Menu');
         assert.equal(toggle(app, 'menu').getAttribute('aria-label'), 'Menu');
         const items = [...menu.querySelectorAll('[role="menuitem"]')];
-        assert.deepEqual(items.map((i) => i.textContent), ['Export data…', 'Import data…', 'Show welcome', 'Keyboard shortcuts', 'About Gospel Getter']);
+        assert.deepEqual(items.map((i) => i.textContent), ['Export data…', 'Import data…', 'Show welcome', 'Online guide', 'Keyboard shortcuts', 'About Gospel Getter']);
         assert.equal(menu.querySelector('[role="separator"]').previousElementSibling, items[1], 'a divider after Import');
         assert.ok(items.every((i) => i.tabIndex === -1), 'one tab stop: arrows move within');
 
@@ -589,4 +589,26 @@ test('export and import report in a toast that fades, polite to screen readers',
         assert.equal(toast.textContent, 'Export failed: The disk is full.');
         assert.ok(toast.classList.contains('is-error'));
         assert.ok(!toast.classList.contains('is-hidden'));
+    }));
+
+test('☰ → Online guide asks the backend for the guide; a failure is said in the toast', () =>
+    withApp({}, async (app) => {
+        app.open('menu');
+        const guide = $(app, 'guide-btn');
+        assert.equal(guide.textContent, 'Online guide');
+        assert.equal(guide.getAttribute('title'), 'Opens the guide in your browser');
+        let before = app.calls.length;
+        await app.click(guide);
+        await app.idle(before, 'open_help_page');
+        const calls = app.calls.slice(before).filter((c) => c.cmd === 'open_help_page');
+        assert.deepEqual(calls.map((c) => c.args.which), ['guide'], 'a key, never a URL');
+        assert.ok(!isOpen(app, 'menu'), 'the menu closes');
+        assert.equal(app.toast().textContent, '');
+
+        app.failCommand('open_help_page', 'Couldn’t open the link in your browser.');
+        app.open('menu');
+        before = app.calls.length;
+        await app.click(guide);
+        await app.idle(before, 'open_help_page');
+        assert.equal(app.toast().textContent, 'Couldn’t open the link in your browser.');
     }));

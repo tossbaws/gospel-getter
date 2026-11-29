@@ -77,12 +77,24 @@ impl AppState {
         self.bridge_script.as_deref()
     }
 
-    /// Open `url` in the system browser (`open::that_detached`), or, under
-    /// the frontend tests' bridge, what its script does instead.
+    /// Open `url` with the system's own program for it
+    /// (`open::that_detached`): a web page in the browser, a `mailto:` in
+    /// the mail program. Or, under the frontend tests' bridge, what its
+    /// script does instead.
     pub(crate) fn open_in_browser(&self, url: &str) -> std::io::Result<()> {
         match self.bridge_script() {
             Some(script) => script.open_in_browser(url),
             None => open::that_detached(url),
+        }
+    }
+
+    /// Open folder `dir` in the system's file manager
+    /// (`open::that_detached`), or, under the frontend tests' bridge, what
+    /// its script does instead.
+    pub(crate) fn open_folder(&self, dir: &std::path::Path) -> std::io::Result<()> {
+        match self.bridge_script() {
+            Some(script) => script.open_folder(dir),
+            None => open::that_detached(dir),
         }
     }
 }
