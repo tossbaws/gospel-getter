@@ -1128,6 +1128,14 @@ pub fn jump(pane: PaneId, book_id: i64, chapter: i64, top: bool) {
     spawn(jump_to(pane, book_id, chapter, None, None, top));
 }
 
+/// Turns `pane` to the chapter before or after, from its top: the one path
+/// for every chapter turn (← and →, ‹ and ›, the palette's, the chapter's
+/// end), so they can't drift apart. Not a jump: nothing is recorded, and
+/// the history's current place moves on with the reader.
+pub fn turn_to(pane: PaneId, book_id: i64, chapter: i64) {
+    spawn(from_top(pane, load_reading(pane, book_id, chapter), true));
+}
+
 /// A Library row or a search result opens its passage (the Library or the
 /// search box already closed), as a jump, its verses selected; with a
 /// `note` (a note's Edit, as `list_all_notes` gave it), the selection card
@@ -1200,7 +1208,7 @@ pub enum Request {
     /// Boot's ([`start`]): the translations and the chapter the reader was
     /// on, then the history from there.
     Start { home: Home },
-    /// A chapter, not a jump (← and →, an import's position): in
+    /// A chapter, not a jump (an import's position): in
     /// `translation_code`, if given; from the top, with `top`.
     Load {
         book_id: i64,
@@ -1359,7 +1367,7 @@ fn run(pane: PaneId, request: Request, sent: Option<Sent>) -> Load {
 }
 
 /// `load`, then the page scrolled to the top if it put a chapter there and
-/// `top` asks for that (the chapter's end and `[`/`]`).
+/// `top` asks for that (a chapter turn, [`turn_to`], and `[`/`]`).
 fn from_top(pane: PaneId, load: Load, top: bool) -> Load {
     if !top {
         return load;
@@ -1405,13 +1413,13 @@ fn on_click(event: &MouseEvent) {
         });
         return;
     }
-    // The chapter's end: the chapter before or after, from its top.
+    // The chapter's end: a chapter turn, in the pane clicked.
     if let Some(step) = closest(&target, ".chapter-step") {
         if let (Some(book_id), Some(chapter)) = (
             data_number(&step, "data-book"),
             data_number(&step, "data-chapter"),
         ) {
-            spawn(from_top(pane, load_reading(pane, book_id, chapter), true));
+            turn_to(pane, book_id, chapter);
         }
         return;
     }
@@ -1425,8 +1433,8 @@ fn on_click(event: &MouseEvent) {
         }
         return;
     }
-    // A neighbor's heading reads it, as the arrow key would; the rest of
-    // its text is plain, selectable text.
+    // A neighbor's heading reads it; the rest of its text is plain,
+    // selectable text.
     if let Some(heading) = closest(&target, ".chapter-heading-link") {
         if let (Some(book_id), Some(chapter)) = (
             data_number(&heading, "data-book"),

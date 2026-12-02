@@ -145,7 +145,7 @@ test('a verse the translation does not number opens the chapter at its top', asy
     }
 });
 
-test('after reopening at a verse, the chapter turns are as they were', async () => {
+test('after reopening at a verse, the chapter turns open the chapter at its top', async () => {
     await backend('__reset', { bookId: JOHN, chapter: 3, translationCode: 'web' });
     await backend('save_reading_position', { bookId: JOHN, chapter: 3, translationCode: 'web', verse: 20, offset: 0 });
     const at = layout();
@@ -153,15 +153,18 @@ test('after reopening at a verse, the chapter turns are as they were', async () 
     try {
         assert.equal(app.verse(20).getBoundingClientRect().top, BAR, 'verse 20 at the bar');
         assert.equal(at.y, 1186);
-        // → leaves the page where it is, as it always has: there, John
-        // 4:20 is at the bar, and that's saved once the page is still.
+        // → opens John 4 at its top, and that's saved once the page is
+        // still: no verse, no offset.
         let before = app.calls.length;
         app.key('ArrowRight');
         await app.idle(before, 'get_reading');
         await app.waitForHeading('John 4');
-        assert.equal(at.y, 1186);
+        assert.equal(at.y, 0, 'John 4 from its top');
+        await savedBecomes(app, ['web', JOHN, 4, null, null]);
+        // Scrolled down again, John 4:20 is at the bar and saved; the
+        // chapter's end goes to the next chapter from its top.
+        scrollTo(app, at, 1186);
         await savedBecomes(app, ['web', JOHN, 4, 20, 0]);
-        // The chapter's end goes to the next chapter from its top.
         before = app.calls.length;
         app.click(app.document.querySelector('.chapter-step-next'));
         await app.idle(before, 'get_reading');

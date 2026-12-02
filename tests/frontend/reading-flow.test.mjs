@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { backend, bookId, card, clickAndWaitForCalls as clickAndWait, closeBridge, el as $, main, openApp, withApp } from './harness.mjs';
+import { backend, bookId, card, clickAndWaitForCalls as clickAndWait, closeBridge, el as $, main, openApp, waitFor, withApp } from './harness.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'gospel-getter-reading-flow-'));
 after(async () => {
@@ -86,6 +86,59 @@ test('the buttons are there in reading mode and while comparing', async () => {
         assert.ok(app.isComparing());
     });
 });
+
+// ---- Every chapter turn opens the chapter at its top
+
+// jsdom has no layout: the page's scroll position is a number the test
+// keeps, which scrollTo sets as a browser would.
+function fakeScroll(app) {
+    let y = 0;
+    Object.defineProperty(app.window, 'scrollY', { configurable: true, get: () => y });
+    app.window.scrollTo = (x, top) => { y = typeof x === 'object' ? x.top || 0 : top; };
+    return { get: () => y, set: (v) => { y = v; } };
+}
+
+test('←, → and the top bar’s ‹ and › open the chapter at its top, as the chapter’s end does', () =>
+    withApp({ book: 'John', chapter: 3, translation: 'kjv' }, async (app) => {
+        const scroll = fakeScroll(app);
+        for (const [turn, to] of [
+            [() => app.key('ArrowRight'), 'John 4'],
+            [() => app.key('ArrowLeft'), 'John 3'],
+            [() => app.click($(app, 'chapter-next')), 'John 4'],
+            [() => app.click($(app, 'chapter-prev')), 'John 3'],
+            [() => app.click(main(app).querySelector('.chapter-step-next')), 'John 4'],
+        ]) {
+            scroll.set(640);
+            await waitFor(app, turn);
+            assert.equal(app.heading(), to);
+            assert.equal(scroll.get(), 0, `${to} from its top`);
+        }
+    }));
+
+test('with two panes, → opens the active pane’s next chapter at its top and leaves the other pane where it is', () =>
+    withApp({ book: 'John', chapter: 3, translation: 'kjv' }, async (app) => {
+        // Open beside leaves the second pane active (S13).
+        const before = app.calls.length;
+        assert.equal(await app.window.gospelGetterPanes.openBeside({ bookId: bookId('Romans'), chapter: 5 }), true);
+        await app.idle(before);
+        const scrolled = {};
+        const column = (name) => app.document.querySelector(`.pane[data-pane="${name}"]`);
+        for (const name of ['first', 'second']) {
+            Object.defineProperty(column(name), 'scrollTop', {
+                configurable: true,
+                get: () => scrolled[name],
+                set: (y) => { scrolled[name] = y; },
+            });
+        }
+        scrolled.first = 300;
+        scrolled.second = 500;
+        const heading = (id) => $(app, id).querySelector('.chapter-heading').textContent;
+        await waitFor(app, () => app.key('ArrowRight'));
+        assert.equal(heading('reading-pane-2'), 'Romans 6');
+        assert.equal(heading('reading-pane'), 'John 3');
+        assert.equal(scrolled.second, 0, 'the active pane from its top');
+        assert.equal(scrolled.first, 300, 'the other pane where it was');
+    }));
 
 test('there is no tagline footer', () =>
     withApp({}, async (app) => {

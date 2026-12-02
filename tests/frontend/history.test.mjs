@@ -94,6 +94,24 @@ test('Back returns to where the reader left: the chapter they’d moved on to, s
         assert.equal(scroll.get(), 120, 'forward too returns to where Psalm 23 was left');
     }));
 
+test('a turn after a jump moves that place on: Back from the next jump returns to the chapter turned to', () =>
+    withApp({ book: 'John', chapter: 3 }, async (app) => {
+        const scroll = fakeScroll(app);
+        await waitFor(app, () => app.click(pickerChapter(app, 'Psalms', 23)));
+        scroll.set(500);
+        await waitFor(app, () => app.key('ArrowRight'));
+        assert.deepEqual(where(app), ['Psalms 24', []]);
+        assert.equal(scroll.get(), 0, 'the turn opens Psalm 24 at its top');
+        scroll.set(300);
+        await waitFor(app, () => app.click(pickerChapter(app, 'Romans', 5)));
+        await back(app);
+        assert.deepEqual(where(app), ['Psalms 24', []]);
+        assert.equal(scroll.get(), 300, 'scrolled as it was left');
+        await back(app);
+        assert.deepEqual(where(app), ['John 3', []]);
+        await nothingThere(app, 'ArrowLeft', 'Nothing earlier in this session.');
+    }));
+
 test('search: Go to and a verse result record, with the verses they landed on', () =>
     withApp({ book: 'John', chapter: 3, translation: 'web' }, async (app) => {
         const scroll = fakeScroll(app);
