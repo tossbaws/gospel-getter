@@ -60,9 +60,10 @@ fn spawn(load: Load) {
 }
 
 /// The chapter before (`Prev`) or after (`Next`) the one on screen, as ←
-/// and → (and the palette's commands) turn to it: by the pane's
-/// `#reading-pane-inner`'s `data-prev-book` and `data-prev-chapter` (or
-/// `data-next-*`), the backend's.
+/// and → (and ‹ and ›, and the palette's commands) turn to it, from its top
+/// ([`reader::turn_to`]): by the active pane's inner element's
+/// `data-prev-book` and `data-prev-chapter` (or `data-next-*`), the
+/// backend's.
 pub fn turn_chapter(which: Which) {
     let Some(inner) = pane::active().inner() else {
         return;
@@ -78,15 +79,7 @@ pub fn turn_chapter(which: Which) {
     if let (Some(book_id), Some(chapter)) =
         (number(Some(book)), number(inner.get_attribute(chapter)))
     {
-        spawn(reader::ask(
-            pane::active(),
-            Request::Load {
-                book_id,
-                chapter,
-                translation_code: None,
-                top: false,
-            },
-        ));
+        reader::turn_to(pane::active(), book_id, chapter);
     }
 }
 
