@@ -4,6 +4,47 @@ What changed in each release of Gospel Getter, newest first. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.38.0] - 2026-12-04
+
+Tips in the welcome, the online guide and a way to report a problem from
+inside the app, and every chapter turn opens at the top.
+
+### Added
+- **Good to know** in the welcome: three lines saying that clicking a
+  verse lets you copy, bookmark, highlight or write a note on it, that `/`
+  finds a passage, a word or a command, and that `?` shows every key.
+  With **Single-key shortcuts** off, they say Ctrl+K instead of `/`, and
+  point to **Keyboard shortcuts** in the ☰ menu instead of `?`.
+- **Online guide** in the ☰ menu opens the guide on the website in your
+  browser.
+- **Report a problem** in **About Gospel Getter** starts a new message to
+  help@chirhocode.com in your own mail program, with the app's version
+  and your operating system in the subject. The app sends nothing and
+  attaches nothing: you write the message and send it. About also shows
+  the address, for a computer with no mail program set up.
+- **Open log folder** in About opens the folder that holds the app's log
+  in your file manager, so you can attach the newest log to a report if
+  it helps.
+- **How to set it up**, under **Let AI agents save findings** in **Aa**,
+  opens the instructions for using Gospel Getter with AI agents.
+- The command palette has **Online guide** and **Report a problem** too.
+
+### Changed
+- ← and →, ‹ and › in the top bar, and the command palette's **Previous
+  chapter** and **Next chapter** open the new chapter at its top, as the
+  buttons at the end of a chapter always have. Before, the new chapter
+  opened about as far down as you were in the old one. With two passages
+  open, only the side you're using moves. Back and Forward still return
+  to each place as you left it.
+
+Behind the scenes, it takes a corrected version of a small library that
+several of its components are built with. The correction makes the
+library refuse some code it used to allow wrongly, and none of the app's
+code is like that, so nothing changes for you.
+
+No verse changes. Backups keep the same format. Updating keeps your
+bookmarks, highlights, notes, findings, reading position and settings.
+
 ## [2.37.1] - 2026-11-29
 
 Two fixes: backups always hold everything as it was at one moment, and
