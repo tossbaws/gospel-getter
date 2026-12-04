@@ -2064,12 +2064,11 @@ fn release_builds_use_one_pinned_rust() {
 /// that one, as `${{ env.RUST_TOOLCHAIN }}` from the workflow's own `env:`
 /// (no job or step sets it again), never `stable` or a version of its own.
 /// The one exception is the weekly audit, on the stable of the day: cargo
-/// there only installs cargo-audit and runs it, so it builds none of the
-/// app. Nothing picks a Rust another way (rustup, `cargo +…`,
-/// `RUSTUP_TOOLCHAIN`, another action, or a rust-toolchain file, which
-/// rustup would follow over the one installed), and no Rust cache drops the
-/// rustc version and the `RUST*` variables from its key, so a bump starts
-/// fresh caches.
+/// there only runs cargo-audit, so it builds nothing. Nothing picks a Rust
+/// another way (rustup, `cargo +…`, `RUSTUP_TOOLCHAIN`, another action, or
+/// a rust-toolchain file, which rustup would follow over the one
+/// installed), and no Rust cache drops the rustc version and the `RUST*`
+/// variables from its key, so a bump starts fresh caches.
 #[test]
 fn every_workflow_builds_with_the_release_rust() {
     const PIN: &str = "${{ env.RUST_TOOLCHAIN }}";
@@ -2172,8 +2171,9 @@ fn every_workflow_builds_with_the_release_rust() {
     assert!(!cargo.is_empty(), "{AUDIT} runs no cargo");
     for line in cargo {
         assert!(
-            line == "cargo install cargo-audit --locked" || line.starts_with("cargo audit "),
-            "{AUDIT} builds with the stable Rust, so only cargo-audit: {line}"
+            line.match_indices("cargo ")
+                .all(|(at, _)| line[at..].starts_with("cargo audit ")),
+            "{AUDIT}'s cargo only runs cargo-audit: {line}"
         );
     }
 
@@ -2973,6 +2973,42 @@ fn audit_runs_update_the_issue_one_at_a_time() {
     assert!(
         audit.yaml["concurrency"].is_badvalue(),
         "a workflow-wide group would queue the audit too"
+    );
+}
+
+/// The audit runs the newest cargo-audit without compiling it (audit.yml's
+/// install step says why the newest and not a pin): rustsec's own prebuilt
+/// binary, put on PATH only after its archive matches the SHA-256 GitHub
+/// recorded for it, and then checked to be what `cargo audit` runs.
+#[test]
+fn the_audit_runs_the_newest_prebuilt_cargo_audit() {
+    let audit = workflow("audit.yml");
+    let steps = audit.job("cargo-audit").steps();
+    assert!(
+        !steps.iter().any(|s| s.code().contains("cargo install")),
+        "the audit compiles cargo-audit: {steps:#?}"
+    );
+    let install = steps
+        .iter()
+        .find(|s| s.get("id").as_deref() == Some("install"))
+        .expect("the cargo-audit job has an install step");
+    assert_eq!(
+        install.env("GH_TOKEN").as_deref(),
+        Some("${{ github.token }}"),
+        "gh reads rustsec's releases with the workflow's token: {install:#?}"
+    );
+    let run = install.commands().join("\n");
+    let at = |needle: &str| {
+        run.find(needle)
+            .unwrap_or_else(|| panic!("the install step doesn't run `{needle}`: {run}"))
+    };
+    assert!(
+        at("gh release list --repo rustsec/rustsec") < at("sort -V")
+            && at("sort -V") < at("gh release download \"$tag\" --repo rustsec/rustsec")
+            && at("gh release download") < at("| sha256sum -c -")
+            && at("| sha256sum -c -") < at("install -D")
+            && at("install -D") < at("found=\"$(cargo audit --version)\""),
+        "the newest release is found, downloaded, checked, installed, then run: {run}"
     );
 }
 

@@ -37,18 +37,59 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Stable, not the RUST_TOOLCHAIN that ci.yml and dist.yml build with:
-      # this job builds none of the app, only cargo-audit, which reads the
-      # lock files, so the latest cargo-audit installs even when it needs a
-      # newer Rust than the pin.
+      # this job builds nothing, and cargo here only runs cargo-audit,
+      # which reads the lock files.
       - name: Install Rust
         id: rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16); the action has no release tags
         with:
           toolchain: stable
 
+      # The newest cargo-audit release, as `cargo install` would pick, but
+      # rustsec's own prebuilt Linux binary: compiling it took about 2½
+      # minutes of the job's 3, and the scans take seconds. The newest, not
+      # a pin, on purpose: an older cargo-audit can stop reading the
+      # advisory database when its format moves on, as has happened before,
+      # and a pin needs bumping by hand. The archive must match the SHA-256
+      # GitHub recorded when rustsec uploaded it (rustsec publishes no
+      # checksum file or attestation of its own), so this trusts rustsec's
+      # release as installing from crates.io does. A release whose Linux
+      # build isn't uploaded yet fails the step, and the report says the
+      # audit couldn't run.
       - name: Install cargo-audit
         id: install
-        run: cargo install cargo-audit --locked
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(gh release list --repo rustsec/rustsec --exclude-drafts --exclude-pre-releases \
+            --limit 100 --json tagName --jq '.[].tagName' |
+            sed -n 's|^cargo-audit/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$|\1|p' |
+            sort -V | tail -n 1)"
+          if [ -z "$version" ]; then
+            echo "::error::rustsec/rustsec's last 100 releases include no cargo-audit release"
+            exit 1
+          fi
+          tag="cargo-audit/v$version"
+          name="cargo-audit-x86_64-unknown-linux-gnu-v$version"
+          digest="$(gh release view "$tag" --repo rustsec/rustsec --json assets \
+            --jq ".assets[] | select(.name == \"$name.tgz\") | .digest")"
+          if ! [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::$tag has no $name.tgz with a SHA-256 (got '$digest')"
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/cargo-audit"
+          mkdir -p "$dir"
+          gh release download "$tag" --repo rustsec/rustsec --pattern "$name.tgz" --dir "$dir"
+          echo "${digest#sha256:}  $dir/$name.tgz" | sha256sum -c -
+          tar -xzf "$dir/$name.tgz" -C "$dir" "$name/cargo-audit"
+          install -D -m 755 "$dir/$name/cargo-audit" "${CARGO_HOME:-$HOME/.cargo}/bin/cargo-audit"
+          found="$(cargo audit --version)"
+          if [[ $found != *" $version" ]]; then
+            echo "::error::cargo audit runs $found, not the $version just installed"
+            exit 1
+          fi
+          echo "$found, from $tag ($digest)"
 
       # Each audit runs twice: readably, for the log and the step's exit
       # code, then as JSON for the report job, that pass's exit code
