@@ -27,6 +27,24 @@ train's date:
 - a broken install or update;
 - a security advisory that reaches the shipped app.
 
+## The lock refresh
+
+Each train starts with one pull request that takes every update the
+manifests already allow: `cargo update` in `src-tauri/`, `ui-leptos/` and
+`tests/gui/`, lock files only. It gets `ci:full`, and the Audit is dispatched
+on its branch. Like any lock-only change, it merges unreleased and rides the
+train's release. Its body names the moves that matter (the Tauri stack, wry,
+tao, rmcp, tokio, leptos) and anything odd, such as a downgrade or a second
+copy of a crate. Read the Tauri and wry release notes before merging.
+
+Minor versions a manifest holds back with `~` (the Tauri plugins) aren't
+part of the refresh. Each gets its own pull request, after reading its
+changelog.
+
+The refresh exists because the locks used to move only when an advisory
+forced them. Compatible updates then piled up for two months, and #320
+took 265 of them at once.
+
 ## The version
 
 Versions follow [Semantic Versioning](https://semver.org/), as
