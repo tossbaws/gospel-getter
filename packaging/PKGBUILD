@@ -68,7 +68,7 @@ makedepends=('cargo' 'rust-wasm')
 options=('!lto')
 backup=()
 _trunk=0.21.14
-_wasm_bindgen=0.2.129
+_wasm_bindgen=0.2.130
 _binaryen=123
 source=("$pkgname-$_pkgver.tar.gz::https://github.com/tossbaws/gospel-getter/archive/refs/tags/v$_pkgver.tar.gz")
 source_x86_64=("trunk-$_trunk-x86_64-unknown-linux-gnu.tar.gz::https://github.com/trunk-rs/trunk/releases/download/v$_trunk/trunk-x86_64-unknown-linux-gnu.tar.gz"
@@ -80,10 +80,10 @@ source_aarch64=("trunk-$_trunk-aarch64-unknown-linux-gnu.tar.gz::https://github.
 sha256sums=('SKIP') # replace with `updpkgsums` against the v$_pkgver tag; never hand-write
 # The tools' own: each matches the checksum its release publishes.
 sha256sums_x86_64=('f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b'
-                   '82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e'
+                   '9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f'
                    'e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe')
 sha256sums_aarch64=('b1d8e60e454f7fc182d9a4d95d1506ffbae947d8ba90f8f6f02da93b60f980f9'
-                    '1797c349a0f45d30946e8986b184135e12839ab576c9a04203e85febfc5dcb35'
+                    'cc8dd8e90aa9111758168d30c63a14b7f0276997d9d60d3e160a1fb5e7d3b919'
                     '4b6bd61ba6cd3b18c993b4657d93426c782f9b91b74be0d38018cd8be1319376')
 
 prepare() {
