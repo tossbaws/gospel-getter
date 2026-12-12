@@ -115,6 +115,17 @@ test('←, → and the top bar’s ‹ and › open the chapter at its top, as t
         }
     }));
 
+for (const [side, which, to] of [['next', 'next', 'John 4'], ['prev', 'previous', 'John 2']]) {
+    test(`the faded ${which} chapter’s heading opens it at its top`, () =>
+        withApp({ book: 'John', chapter: 3, translation: 'kjv' }, async (app) => {
+            const scroll = fakeScroll(app);
+            scroll.set(640);
+            await waitFor(app, () => app.click(app.document.querySelector(`.chapter-side-${side} .chapter-heading-link`)));
+            assert.equal(app.heading(), to);
+            assert.equal(scroll.get(), 0, `${to} from its top`);
+        }));
+}
+
 test('with two panes, → opens the active pane’s next chapter at its top and leaves the other pane where it is', () =>
     withApp({ book: 'John', chapter: 3, translation: 'kjv' }, async (app) => {
         // Open beside leaves the second pane active (S13).
