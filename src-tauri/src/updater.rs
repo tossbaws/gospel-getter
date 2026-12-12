@@ -1630,7 +1630,11 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
-        // As the updater does before its own requests.
+        // As the updater does before its own requests. tauri-plugin-updater
+        // 2.13 still installs ring's provider, which rustls 0.23.48 deprecated
+        // (no post-quantum key exchange) without a ring replacement; follow
+        // the plugin when it moves.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let error = reqwest::get(format!("http://127.0.0.1:{port}/latest.json"))
             .await
