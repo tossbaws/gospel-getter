@@ -1130,8 +1130,9 @@ pub fn jump(pane: PaneId, book_id: i64, chapter: i64, top: bool) {
 
 /// Turns `pane` to the chapter before or after, from its top: the one path
 /// for every chapter turn (← and →, ‹ and ›, the palette's, the chapter's
-/// end), so they can't drift apart. Not a jump: nothing is recorded, and
-/// the history's current place moves on with the reader.
+/// end, a faded neighbor's heading), so they can't drift apart. Not a
+/// jump: nothing is recorded, and the history's current place moves on
+/// with the reader.
 pub fn turn_to(pane: PaneId, book_id: i64, chapter: i64) {
     spawn(from_top(pane, load_reading(pane, book_id, chapter), true));
 }
@@ -1433,14 +1434,14 @@ fn on_click(event: &MouseEvent) {
         }
         return;
     }
-    // A neighbor's heading reads it; the rest of its text is plain,
-    // selectable text.
+    // A neighbor's heading is a chapter turn ([`turn_to`]); the rest of
+    // its text is plain, selectable text.
     if let Some(heading) = closest(&target, ".chapter-heading-link") {
         if let (Some(book_id), Some(chapter)) = (
             data_number(&heading, "data-book"),
             data_number(&heading, "data-chapter"),
         ) {
-            spawn(load_reading(pane, book_id, chapter));
+            turn_to(pane, book_id, chapter);
         }
         return;
     }

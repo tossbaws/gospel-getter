@@ -11,6 +11,8 @@ dist/
 .idea/
 *.iml
 node_modules/
+# Python's bytecode cache, left by the tools' unittest runs.
+__pycache__/
 
 # Claude Code: share the project settings and the skills CLAUDE.md requires; everything else in .claude/ is local
 .claude/*
