@@ -5,7 +5,7 @@
 
    The live thing is "Make it yours": Psalm 23 in Literata, re-set in the app's own themes,
    text sizes and layouts with radio inputs and :has(), no script. Its theme colours are copied
-   from ui/index.html; tests/frontend/site.test.mjs checks they still match. */
+   from ui/style.css; tests/frontend/site.test.mjs checks they still match. */
 
 @font-face {
     font-family: "Literata";
@@ -525,7 +525,7 @@
 .demo:has(#size-large:checked) .reader { --reading-scale: 1.2; }
 .demo:has(#size-x-large:checked) .reader { --reading-scale: 1.4; }
 
-/* The themes, copied from ui/index.html. */
+/* The themes, copied from ui/style.css. */
 .demo:has(#theme-vellum:checked) .reader {
     --bg: #f5efe3;
     --text: #1b1a17;

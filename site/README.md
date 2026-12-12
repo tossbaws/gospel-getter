@@ -162,7 +162,7 @@ side.
 **Make it yours** is the page's one interactive piece: Psalm 23 (WEB, verses
 1–6) in Literata, re-set in the app's themes, text sizes and layouts by radio
 buttons and `:has()`, with no script. Its theme colours are copied from
-`ui/index.html`, and its verses from `src-tauri/data/web.json`;
+`ui/style.css`, and its verses from `src-tauri/data/web.json`;
 `tests/frontend/site.test.mjs` fails if either drifts. When a theme changes
 or one is added, update `gospel-getter.css` and the radio buttons.
 

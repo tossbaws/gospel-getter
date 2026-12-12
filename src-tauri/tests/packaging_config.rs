@@ -433,13 +433,14 @@ fn the_single_instance_plugin_is_registered_first() {
 }
 
 /// The webview's Content Security Policy, as `tauri.conf.json` sets it.
-/// Tauri adds hashes for the page's inline `<script>`s and `<style>` at
-/// build time (asset CSP modification stays on), so the page's own code
-/// runs and nothing else inline does. The page's Rust pieces (ui-leptos,
-/// WebAssembly) are the app's own files too: `'self'` covers the glue
-/// script and the fetch of the module, and `'wasm-unsafe-eval'` lets it be
-/// compiled, which `'self'` alone does not. A wrong policy fails silently
-/// in the built app, so its key directives are pinned here.
+/// Tauri adds hashes for the page's inline `<script>`s at build time (asset
+/// CSP modification stays on), so the page's own code runs and nothing else
+/// inline does; its stylesheet is its own file (`ui/style.css`), which
+/// `'self'` covers. The page's Rust pieces (ui-leptos, WebAssembly) are the
+/// app's own files too: `'self'` covers the glue script and the fetch of
+/// the module, and `'wasm-unsafe-eval'` lets it be compiled, which `'self'`
+/// alone does not. A wrong policy fails silently in the built app, so its
+/// key directives are pinned here.
 fn csp_directives() -> Vec<(String, Vec<String>)> {
     let conf: Value = serde_json::from_str(TAURI_CONF).expect("tauri.conf.json must be valid JSON");
     let security = &conf["app"]["security"];
@@ -447,7 +448,7 @@ fn csp_directives() -> Vec<(String, Vec<String>)> {
         security
             .get("dangerousDisableAssetCspModification")
             .is_none(),
-        "Tauri must keep hashing the inline script and style into the CSP"
+        "Tauri must keep hashing the inline scripts into the CSP"
     );
     assert!(
         security.get("assetProtocol").is_none(),
