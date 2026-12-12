@@ -713,10 +713,11 @@ verses and its row in `translations`), or the whole database.
 - **Two parts:** `src-tauri/` is the Rust backend (Tauri 2, `sqlx`/SQLite),
   and the frontend is built in Rust too: `ui-leptos/` (Leptos, compiled to
   WebAssembly), which [Trunk](https://trunkrs.dev) builds with
-  `ui/index.html`, the page's markup and styles, into `dist/`. The
-  frontend calls typed Tauri commands, not HTTP. The database and domain logic
-  are a crate of their own, free of Tauri (`src-tauri/core/`), which the app
-  and `gospel-getter-cli` (`src-tauri/cli/`) share.
+  `ui/index.html`, the page's markup, and `ui/style.css`, its styles, into
+  `dist/`. The frontend calls typed Tauri commands, not HTTP. The database
+  and domain logic are a crate of their own, free of Tauri
+  (`src-tauri/core/`), which the app and `gospel-getter-cli`
+  (`src-tauri/cli/`) share.
 - **Data model:** book structure is shared between translations, but each
   translation keeps its own verse text and numbering. They number a few
   verses differently, which is expected; the BSB leaves 16 verses

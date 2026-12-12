@@ -5,10 +5,11 @@
 ## Decision
 
 The page's logic is Rust, in `ui-leptos/`, compiled to WebAssembly.
-`ui/index.html` keeps only the page's markup, its stylesheet and its three
-small inline scripts: the pre-paint script (generated from
-`shared/preferences.rs`), boot's prefetch, and the plain-text fallback.
-`ui/leptos-loader.js` loads the WebAssembly. No other JavaScript is added.
+`ui/index.html` keeps only the page's markup and its three small inline
+scripts: the pre-paint script (generated from `shared/preferences.rs`),
+boot's prefetch, and the plain-text fallback. Its stylesheet is
+`ui/style.css`, and `ui/leptos-loader.js` loads the WebAssembly. No other
+JavaScript is added.
 
 ## Why
 

@@ -9,8 +9,9 @@ dist = "dist"
 # Stable names (ui-leptos.js, ui-leptos_bg.wasm): the page's own loader and
 # the test harness name them.
 filehash = false
-# The page's three inline scripts and its stylesheet are hashed into the
-# Content Security Policy as they are; keep them as they are.
+# The page's three inline scripts are hashed into the Content Security
+# Policy as they are, and its stylesheet (ui/style.css) ships as the tests
+# read it; keep them as they are.
 minify = "never"
 # Trunk's loader is an ES module import, which the no-modules glue the test
 # harness needs can't be loaded by; the page inlines its own loader instead

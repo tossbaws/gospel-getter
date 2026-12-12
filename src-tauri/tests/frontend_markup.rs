@@ -1,10 +1,11 @@
 //! Lightweight regression checks on the page's source, `ui/index.html`
-//! (its markup, CSS and script), and its pieces written in Rust
-//! (`ui-leptos/src`), without a browser or JS test framework: plain
-//! substring/brace-matching assertions. Tauri loads `dist/index.html`
-//! (`frontendDist`), which Trunk builds from this file and the pieces; it
-//! keeps the page's inline scripts and stylesheet as they are (`minify =
-//! "never"` in `Trunk.toml`), so what these read is what ships.
+//! (its markup and script) and `ui/style.css` (its CSS), and its pieces
+//! written in Rust (`ui-leptos/src`), without a browser or JS test
+//! framework: plain substring/brace-matching assertions. Tauri loads
+//! `dist/index.html` (`frontendDist`), which Trunk builds from these files
+//! and the pieces; it keeps the page's inline scripts and stylesheet as they
+//! are (`minify = "never"` in `Trunk.toml`), so what these read is what
+//! ships.
 
 use std::sync::LazyLock;
 

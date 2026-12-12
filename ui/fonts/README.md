@@ -30,6 +30,6 @@ pyftsubset r400.ttf --unicodes="$U" --flavor=woff2 --no-hinting --desubroutinize
     --output-file=literata-regular.woff2
 ```
 
-and the same for the italic and the bold. `ui/index.html`'s `@font-face`
+and the same for the italic and the bold. `ui/style.css`'s `@font-face`
 rules give the same range, so any other character falls back to the next
 face in `--font-scripture`.
