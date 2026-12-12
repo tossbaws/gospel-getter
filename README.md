@@ -10,6 +10,12 @@ search the whole Bible, compare any two translations verse by verse, and
 copy, bookmark or write notes on passages. No account and no network
 needed.
 
+**Download:** [Windows installer](https://github.com/tossbaws/gospel-getter/releases/latest/download/Gospel-Getter_x64-setup.exe) · [Linux AppImage](https://github.com/tossbaws/gospel-getter/releases/latest/download/Gospel-Getter_amd64.AppImage) · [.deb](https://github.com/tossbaws/gospel-getter/releases/latest/download/Gospel-Getter_amd64.deb) · [All installers and release notes](https://github.com/tossbaws/gospel-getter/releases/latest) · [Website and guide](https://gospelgetter.chirhocode.com/)
+
+**Works with AI agents (optional):** an MCP server lets an agent find
+scripture and your own notes, and its tools return the exact text and
+where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
+
 ![The reading view in the Chi Rho theme (parchment text on near-black, gold headings): John 3 in the KJV in the centre, with John 2 and John 4 faded on either side. In the bar, Back and Forward (dimmed, with nowhere to go yet) with ▾ (Recent places) between them, then the reference button "John 3 · KJV" between the chapter arrows ‹ and ›, and the translation button "KJV" beside Aa; and the sidebar on the left lists the books, with John's chapters open and 3 marked. Supplied words such as "of" are in italics, and small letters after verses 3 and 7 mark their footnotes](screenshots/reading-neighboring-chapters.png)
 
 ## Features
