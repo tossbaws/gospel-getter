@@ -26,7 +26,20 @@ import { JSDOM } from 'jsdom';
 const root = new URL('../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 
-const HTML = read('ui/index.html');
+// The page, with the same CSS the app gets: jsdom loads no linked
+// stylesheet, so Trunk's link to it (which does nothing in a browser
+// either) becomes a <style> holding ui/style.css, in the link's place.
+// Its lines are indented eight spaces, as for a <style> there, because
+// some tests read the stylesheet's text by its indentation.
+const STYLESHEET_LINK = '<link data-trunk rel="css" href="style.css" />';
+const HTML = (() => {
+    const page = read('ui/index.html');
+    if (page.split(STYLESHEET_LINK).length !== 2) {
+        throw new Error(`ui/index.html should link its stylesheet once, as ${STYLESHEET_LINK}`);
+    }
+    const css = read('ui/style.css').replace(/^(?=.)/gm, '        ');
+    return page.replace(STYLESHEET_LINK, () => `<style>\n${css}    </style>`);
+})();
 
 // The page's Rust pieces, as Trunk built them into dist/ (`npm test` runs
 // `trunk build` first): the wasm-bindgen glue, a classic script

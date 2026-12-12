@@ -222,7 +222,7 @@ test('the feature screenshots are in the default theme, Chi Rho; the theme demo 
 
 test('the theme demo uses the app\'s own theme colours', () => {
     const css = readFileSync(new URL('gospel-getter.css', site), 'utf8');
-    const app = readFileSync(new URL('ui/index.html', root), 'utf8');
+    const app = readFileSync(new URL('ui/style.css', root), 'utf8');
     const block = (text, selector) => {
         const start = text.indexOf(selector);
         assert.ok(start >= 0, `no rule for ${selector}`);

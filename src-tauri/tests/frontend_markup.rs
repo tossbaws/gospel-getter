@@ -9,6 +9,7 @@
 use std::sync::LazyLock;
 
 const HTML: &str = include_str!("../../ui/index.html");
+const CSS: &str = include_str!("../../ui/style.css");
 
 use gospel_getter_lib::constants::HIGHLIGHT_COLORS;
 use gospel_getter_lib::preferences::{self, Preference, Values};
@@ -145,7 +146,7 @@ fn matching_brace_end(src: &str, open_brace_at: usize) -> usize {
 fn block_after(src: &str, needle: &str) -> String {
     let start = src
         .find(needle)
-        .unwrap_or_else(|| panic!("expected to find `{needle}` in ui/index.html"));
+        .unwrap_or_else(|| panic!("expected to find `{needle}`"));
     let open = src[start..]
         .find('{')
         .map(|i| start + i)
@@ -171,7 +172,7 @@ fn mobile_breakpoint_hides_chapter_side_neighbors() {
         ("@media (max-width: 847px)", ".chapter-side-prev"),
         ("@media (max-width: 647px)", ".chapter-side-next"),
     ] {
-        let block = block_after(HTML, query);
+        let block = block_after(CSS, query);
         let rule = block
             .find(side)
             .unwrap_or_else(|| panic!("{query} should hide {side}"));
@@ -193,7 +194,7 @@ fn mobile_breakpoint_hides_chapter_side_neighbors() {
 /// prints as one clipped page).
 #[test]
 fn print_stylesheet_hides_chrome_but_not_reading_content() {
-    let block = block_after(HTML, "@media print");
+    let block = block_after(CSS, "@media print");
 
     assert!(
         block.contains("display: none"),
@@ -310,7 +311,7 @@ fn margin_notes_sit_beside_the_text_on_screen_only() {
     // in --text, which is never less legible on the page than the notes.
     let empty = screen(".margin-notes-empty");
     assert!(empty.contains("color: var(--text);") && empty.contains("font-style: italic;"));
-    let print = block_after(HTML, "@media print");
+    let print = block_after(CSS, "@media print");
     assert!(print.contains(".margin-notes, .margin-marker { display: none !important; }"));
 
     // Aa's one control, Off · In reading mode · Always, there in or out of
@@ -321,7 +322,7 @@ fn margin_notes_sit_beside_the_text_on_screen_only() {
     assert!(HTML.contains(
         r#"<div id="notes-beside-choices" class="segmented" role="group" aria-labelledby="notes-beside-label" title="Your notes in the margin: never, in reading mode, or always (M)" aria-keyshortcuts="M"></div>"#
     ));
-    assert!(!HTML.contains("margin-notes-btn"));
+    assert!(!HTML.contains("margin-notes-btn") && !CSS.contains("margin-notes-btn"));
     assert!(!rules.iter().any(|r| r.selector.contains("notes-beside")));
     assert_eq!(preferences::MARGIN_NOTES.fallback, "reading");
     assert_eq!(
@@ -589,16 +590,11 @@ fn frontend_uses_invoke_not_http() {
 
 // ---- Reader comfort, themes and reading mode -------------------------
 
-/// The contents of the page's `<style>` element with `/* ... */` comments
+/// The page's stylesheet, `ui/style.css`, with `/* ... */` comments
 /// removed, so prose inside comments can't satisfy or break a check.
 fn stylesheet() -> String {
-    let start = HTML
-        .find("<style>")
-        .expect("ui/index.html should have a <style>")
-        + 7;
-    let end = HTML.find("</style>").expect("<style> should be closed");
     let mut css = String::new();
-    let mut rest = &HTML[start..end];
+    let mut rest = CSS;
     while let Some(open) = rest.find("/*") {
         css.push_str(&rest[..open]);
         let close = rest[open..].find("*/").expect("unclosed CSS comment") + open;
@@ -1207,7 +1203,10 @@ fn the_pre_paint_script_applies_the_saved_look_from_the_one_table() {
         Some(at + "    ".len()),
         "the first script"
     );
-    assert!(head[..at].contains("</style>"), "after the stylesheet");
+    assert!(
+        head[..at].contains(r#"<link data-trunk rel="css" href="style.css" />"#),
+        "after the stylesheet"
+    );
     for key in preferences::PREFERENCES.map(|p| p.key) {
         assert!(script.contains(&format!("['{key}', ")), "{key}");
     }
@@ -2698,7 +2697,7 @@ fn kjv_footnotes_use_tested_theme_colors() {
 /// which shows the selected verses' footnotes on screen, isn't printed.
 #[test]
 fn kjv_footnotes_print_with_the_chapter() {
-    let block = block_after(HTML, "@media print");
+    let block = block_after(CSS, "@media print");
     for selector in [
         ".footnote-summary",
         ".footnote-row",
@@ -2772,7 +2771,7 @@ fn chapter_end_lists_wrap_beside_their_labels() {
         assert!(!styles(label).contains("grid-column"), "{label}");
         assert!(styles(content).contains("min-width: 0"), "{content}");
     }
-    let print = block_after(HTML, "@media print");
+    let print = block_after(CSS, "@media print");
     for selector in [".xref-summary-list", ".xref-summary-row", ".footnote-list"] {
         assert!(
             !print.contains(selector),
@@ -2884,7 +2883,7 @@ fn verse_numbers_and_footnote_markers_are_legible_on_every_theme() {
     }
 
     // Printed in black, with no outline, like the other accents.
-    let print = block_after(HTML, "@media print");
+    let print = block_after(CSS, "@media print");
     for declaration in [
         "--verse-num-color: #000000 !important",
         "--verse-num-outline: none !important",
@@ -3835,7 +3834,7 @@ fn the_chapter_ends_with_buttons_to_the_chapters_around_it() {
             .iter()
             .any(|s| s.contains(".chapter-end") || s.contains(".chapter-step"))
     );
-    assert!(block_after(HTML, "@media print").contains(".chapter-end"));
+    assert!(block_after(CSS, "@media print").contains(".chapter-end"));
 }
 
 /// Footnotes and Cross references are disclosures: a button with
@@ -3853,7 +3852,7 @@ fn footnotes_and_cross_references_are_disclosures_closed_by_default() {
             && r.body.contains("display: none")),
         "closed lists must not show"
     );
-    let print = block_after(HTML, "@media print");
+    let print = block_after(CSS, "@media print");
     let open_in_print = print
         .find(".disclosure-body[hidden]")
         .expect("print opens them");
@@ -3971,7 +3970,7 @@ fn the_selection_card_floats_over_the_text() {
             .body
             .contains("color: var(--accent-2)")
     );
-    assert!(block_after(HTML, "@media print").contains(".selection-card"));
+    assert!(block_after(CSS, "@media print").contains(".selection-card"));
 }
 
 /// Aa's Width row: Narrow, Normal and Wide, as a labelled group of buttons
@@ -4173,8 +4172,8 @@ fn side_chapters_never_squeeze_the_column_below_50_characters() {
     let both = floor + 2.0 * side_min + 2.0 * gap + padding;
     let next = floor + side_min + gap + padding;
     assert_eq!((both, next), (848.0, 648.0));
-    assert!(HTML.contains(&format!("@media (max-width: {}px)", both - 1.0)));
-    assert!(HTML.contains(&format!("@media (max-width: {}px)", next - 1.0)));
+    assert!(CSS.contains(&format!("@media (max-width: {}px)", both - 1.0)));
+    assert!(CSS.contains(&format!("@media (max-width: {}px)", next - 1.0)));
     assert!(
         1200.0 - sidebar - padding >= both - padding,
         "the sidebar never hides a neighbor"
@@ -4626,7 +4625,10 @@ fn the_export_chooser_is_a_modal_in_tested_theme_colors() {
     assert!(tag_of("export-choice-title").contains(r#"class="note-title""#));
     assert!(tag_of("export-choice-cancel").contains(r#"class="reader-mode-btn""#));
     assert!(tag_of("export-data-btn").contains(r#"title="Save a backup, or export your notes""#));
-    for (file, source) in std::iter::once(("index.html", HTML)).chain(PIECES.iter().copied()) {
+    for (file, source) in [("index.html", HTML), ("style.css", CSS)]
+        .into_iter()
+        .chain(PIECES.iter().copied())
+    {
         assert!(
             !source.contains("export-notes-btn") && !source.contains("export_button"),
             "{file} still has the Library's Export notes… button"
@@ -4678,11 +4680,7 @@ fn the_export_chooser_is_a_modal_in_tested_theme_colors() {
 /// markup or the script, the page's or the welcome's (ui-leptos).
 #[test]
 fn every_welcome_class_styled_is_used() {
-    let outside = format!(
-        "{}{}",
-        &HTML[HTML.find("</style>").unwrap()..],
-        piece("welcome.rs")
-    );
+    let outside = format!("{HTML}{}", piece("welcome.rs"));
     let rules = rules();
     for rule in rules.iter().filter(|r| r.selector.contains("welcome")) {
         for class in rule
@@ -4812,7 +4810,7 @@ fn chapter_end_cross_references_are_quiet_links() {
         "the shared focus ring"
     );
     screen_rule(&rules, ".xref-summary-item:not(:last-child)::after");
-    assert!(!block_after(HTML, "@media print").contains(".xref-summary"));
+    assert!(!block_after(CSS, "@media print").contains(".xref-summary"));
     for (theme, props) in theme_palettes(&rules) {
         let page = backgrounds(&props);
         // Gradient pages (Vaporwave, Beast Slayer, Hot Pink) are held to
@@ -5170,11 +5168,12 @@ fn a_timed_out_update_check_says_the_backends_offline_message() {
 }
 
 /// Under the Content Security Policy (see `tauri.conf.json`), only the
-/// page's own inline `<script>` and `<style>` run, by their build-time
-/// hashes: an inline event handler or a `style` attribute, in the page or
-/// in markup a script injects, is blocked without a sound. So the page has
-/// none, as far as a scan of its source can tell, and sets styles through
-/// the CSSOM (`el.style.setProperty`), which the policy allows.
+/// page's own inline `<script>`s run, by their build-time hashes, beside
+/// its own files (its stylesheet among them, by `'self'`): an inline event
+/// handler or a `style` attribute, in the page or in markup a script
+/// injects, is blocked without a sound. So the page has none, as far as a
+/// scan of its source can tell, and sets styles through the CSSOM
+/// (`el.style.setProperty`), which the policy allows.
 #[test]
 fn nothing_inline_that_the_content_security_policy_would_block() {
     // Attributes, in the HTML or in a script's markup strings:
@@ -5218,16 +5217,19 @@ fn nothing_inline_that_the_content_security_policy_would_block() {
         "<link rel=\"stylesheet\"",
         "@import",
     ] {
-        assert!(!HTML.contains(blocked), "{blocked}");
+        assert!(
+            !HTML.contains(blocked) && !CSS.contains(blocked),
+            "{blocked}"
+        );
     }
     // The three inline scripts (the pre-paint script and boot's prefetch in
     // the head, and the reader's plain-text fallback at the end of the
-    // body; the main script is gone, step 7c) and the one stylesheet Tauri
-    // hashes.
+    // body; the main script is gone, step 7c), and no inline stylesheet:
+    // the one stylesheet is the page's own file, which `'self'` allows.
     assert_eq!(HTML.matches("<script>").count(), 3);
     assert_eq!(HTML.matches("<script").count(), 3);
-    assert_eq!(HTML.matches("<style>").count(), 1);
-    assert_eq!(HTML.matches("<style").count(), 1);
+    assert_eq!(HTML.matches("<style").count(), 0);
+    assert_eq!(HTML.matches(r#"rel="css""#).count(), 1);
     // The one style the markup used to carry, the compare grid's column
     // count, is set through the CSSOM, by the reader, whose markup carries
     // no style attribute either.
@@ -5307,7 +5309,7 @@ fn ai_findings_have_their_own_violet_in_every_theme() {
             .body
             .contains("color: var(--ai);")
     );
-    let print = block_after(HTML, "@media print");
+    let print = block_after(CSS, "@media print");
     assert!(print.contains(".finding-inline { display: none !important; }"));
 
     // C6: the switch, in Aa, off until the reader turns it on, with one
