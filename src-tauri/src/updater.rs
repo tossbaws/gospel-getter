@@ -1624,22 +1624,43 @@ mod tests {
     }
 
     /// No network (here, nothing listening on the port): the reader is
-    /// told to check their connection.
-    #[tokio::test]
-    async fn a_refused_connection_means_offline() {
+    /// told to check their connection. The check goes through the updater
+    /// plugin itself, so the error is the one it returns, and the plugin
+    /// sets up its own TLS (this test installs no crypto provider: rustls
+    /// 0.23.48 deprecated ring's, which the plugin still picks).
+    #[test]
+    fn a_refused_connection_means_offline() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
-        // As the updater does before its own requests. tauri-plugin-updater
-        // 2.13 still installs ring's provider, which rustls 0.23.48 deprecated
-        // (no post-quantum key exchange) without a ring replacement; follow
-        // the plugin when it moves.
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let error = reqwest::get(format!("http://127.0.0.1:{port}/latest.json"))
-            .await
-            .unwrap_err();
-        let error = tauri_plugin_updater::Error::Reqwest(error);
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        // The plugin's config needs a key; nothing is downloaded to check.
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".into(), serde_json::json!({ "pubkey": "unused" }));
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context)
+            .expect("build the mock app");
+        // https, as the plugin requires; the refusal comes before any TLS.
+        let endpoint = format!("https://127.0.0.1:{port}/latest.json")
+            .parse()
+            .unwrap();
+        let updater = app
+            .updater_builder()
+            .endpoints(vec![endpoint])
+            .unwrap()
+            .build()
+            .unwrap();
+        let Err(error) = tauri::async_runtime::block_on(updater.check()) else {
+            panic!("a check against a closed port should fail");
+        };
+        assert!(
+            matches!(error, Error::Reqwest(ref e) if e.is_connect()),
+            "{error:?}"
+        );
         assert_eq!(classify(&error), Problem::Offline);
         assert_eq!(check_message(classify(&error)), messages::OFFLINE);
     }

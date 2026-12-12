@@ -98,11 +98,6 @@ gospel_getter_core = { path = "core", features = ["test-support"] }
 # Tauri's mock runtime, for driving the commands through real IPC in tests
 # and in the frontend tests' bridge (`examples/frontend_bridge.rs`).
 tauri = { version = "2", features = ["test"] }
-# A real connection error, for the updater's "offline" message (`updater.rs`);
-# already a dependency of tauri-plugin-updater.
-reqwest = { version = "0.13", default-features = false }
-# The TLS provider the updater installs before its own requests.
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # Only for the BSB's ingest and the KJV's splice (`examples/bsb_ingest.rs`,
 # `examples/kjv_splice.rs`, `tests/bsb_source.rs`, `tests/kjv_source.rs`):
 # reading Berean's and eBible.org's USFM zips and checking the raw files'
