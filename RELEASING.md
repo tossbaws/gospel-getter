@@ -36,6 +36,9 @@ on its branch. Like any lock-only change, it merges unreleased and rides the
 train's release. Its body names the moves that matter (the Tauri stack, wry,
 tao, rmcp, tokio, leptos) and anything odd, such as a downgrade or a second
 copy of a crate. Read the Tauri and wry release notes before merging.
+When wasm-bindgen moves, the same pull request carries its CLI's rows in
+`tools/ci/build-tools.txt` and the `_wasm_bindgen` version and checksums
+in `packaging/PKGBUILD`; `tools/ci` names what's missing.
 
 Minor versions a manifest holds back with `~` (the Tauri plugins) aren't
 part of the refresh. Each gets its own pull request, after reading its
