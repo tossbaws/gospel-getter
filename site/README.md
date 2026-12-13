@@ -7,10 +7,11 @@ analytics or cookies. The fonts are self-hosted in `assets/fonts/`.
 only once the version it shows is a published release (see "Downloads and
 releases").
 
-The page is served at the root of `https://gospelgetter.chirhocode.com/`, but
-**every internal URL is still relative** (`brand.css`, `assets/…`,
-`#download`) so the page also works from a folder, as in a local preview.
-Never start one with `/`.
+The page is served at `https://chirhocode.com/gospel-getter/`, a folder of
+the company site's domain (see "Where the site is served"), so **every
+internal URL is relative** (`brand.css`, `assets/…`, `#download`). A link
+starting with `/` would point at the company site instead. Never start one
+with `/`.
 
 ## Preview locally
 
@@ -225,10 +226,21 @@ git diff site/brand.css                # only the change you meant, and the two 
 (cd tests/frontend && node --test site.test.mjs)
 ```
 
-## When the site moves to its own domain
+## Where the site is served
 
-- Add a `CNAME` file here with the domain, and set the custom domain in the
-  repository's Pages settings. Don't add it before DNS is set up: it breaks
-  the github.io address.
-- Change the absolute `og:image` URL in `index.html`. Open Graph needs a
-  full URL, so it's the one non-relative link to this site.
+Since 2026-12-12 this repository's Pages site has **no custom domain**. The
+company site's repository is the account's user site (`tossbaws.github.io`,
+custom domain `chirhocode.com`), and GitHub serves every project site
+without a custom domain of its own under that domain at `/<repo name>/`. So
+this folder appears at `https://chirhocode.com/gospel-getter/`, published by
+this repository's own `pages.yml`, as before.
+
+- Don't set a custom domain on this repository or add a `CNAME` file: that
+  takes the site off `chirhocode.com/gospel-getter/`.
+- The old address, `gospelgetter.chirhocode.com`, is held by
+  `tossbaws/gospelgetter-redirect`, whose redirect pages send `guide.html`
+  to `/gospel-getter/guide.html` and everything else to `/gospel-getter/`.
+  Installed copies up to 2.38.0 open the old guide address.
+- `og:url` and `og:image` in `index.html` are the only absolute URLs to this
+  site, because Open Graph needs full URLs. They start with
+  `https://chirhocode.com/gospel-getter/`.
