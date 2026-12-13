@@ -351,6 +351,41 @@
     clip-path: polygon(56.25% 41.6%, 65% 41.6%, 65% 45.4%, 52.81% 45.4%, 52.81% 49.2%, 43% 49.2%, 43% 45.4%, 56.25% 45.4%);
 }
 
+/* ---------- The walkthrough clip ---------- */
+
+.walkthrough-text {
+    grid-column: 1 / 5;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.walkthrough-steps {
+    margin: 0;
+    padding-left: 1.4em;
+}
+
+.walkthrough-steps li + li {
+    margin-top: 0.9em;
+}
+
+.walkthrough-steps li::marker {
+    color: var(--gold);
+    font-weight: 600;
+}
+
+.walkthrough-clip {
+    grid-column: 5 / 13;
+    padding: 0;
+    background: #0b0c0a;
+}
+
+.walkthrough-clip img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
 /* ---------- Compare ---------- */
 
 .compare-shot {
@@ -1319,6 +1354,8 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
+    .walkthrough-text,
+    .walkthrough-clip,
     .features-head,
     #context,
     .search-text,

@@ -79,6 +79,28 @@
             </ul>
         </section>
 
+        <!-- The walkthrough: one verse, from selecting it to comparing it,
+             recorded from the app (tools/site/capture_walkthrough.py). With
+             reduced motion asked for, or no AVIF, the page shows its last frame. -->
+        <section class="board walkthrough" id="walkthrough" aria-labelledby="walkthrough-title">
+            <div class="pane pane-emerald-deep walkthrough-text">
+                <h2 id="walkthrough-title">See it at work</h2>
+                <ol class="walkthrough-steps">
+                    <li><strong>Select a verse.</strong> Click it, and a card opens under it.</li>
+                    <li><strong>Highlight it</strong> in yellow, green, blue or pink.</li>
+                    <li><strong>Add a note.</strong> It stays with the verse.</li>
+                    <li><strong>Compare translations</strong> side by side. Your highlight shows in both.</li>
+                </ol>
+            </div>
+            <figure class="pane walkthrough-clip">
+                <picture>
+                    <source srcset="assets/walkthrough.avif" type="image/avif" media="(prefers-reduced-motion: no-preference)">
+                    <img src="assets/walkthrough-poster.webp" width="1600" height="1162" loading="lazy" decoding="async"
+                         alt="A 25-second recording of Gospel Getter in the Chi Rho theme, with no sound. John 3:16 in the King James Version is selected and a card opens under it; the verse is highlighted yellow; a note, “God’s love is the reason for the gift.”, is typed and saved; then the King James Version is compared with the World English Bible, side by side, with verse 16 highlighted in both. A caption under each step names it.">
+                </picture>
+            </figure>
+        </section>
+
         <!-- Features: four things it does, each composed differently. -->
         <section class="board features" id="features" aria-labelledby="features-title">
             <div class="pane pane-black features-head">
