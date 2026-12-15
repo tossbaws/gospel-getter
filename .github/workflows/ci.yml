@@ -94,7 +94,7 @@ jobs:
         run: scripts/test-install.sh
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
@@ -222,7 +222,7 @@ jobs:
         uses: ./.github/actions/committed-bytes
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
@@ -296,7 +296,7 @@ jobs:
         uses: ./.github/actions/committed-bytes
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           # Clippy for the GUI checks' crate (tests/gui) below.
