@@ -207,3 +207,24 @@ user-visible fix or feature in this release, each saying what to do and
 what counts as yes. List what's covered by automated tests instead, and
 the known gaps. Close the previous release's QA issue as superseded, with
 a comment linking the new one.
+
+The four standing checks go into every QA issue as written below, under
+"### Every release"; only the versions change: X.Y.Z is this release, and
+P.Q.R the one before it. Each pass rule describes what the app does on
+purpose, so change a check's wording here, in the same pull request as
+the behavior it checks, never in one QA issue only.
+
+```markdown
+- [ ] **1. Update to X.Y.Z from P.Q.R, with the app's own update, on Windows and on Linux.**
+  - Windows: on P.Q.R installed with `Gospel-Getter_x64-setup.exe`, start the app (or ☰ → **About Gospel Getter** → **Check now**).
+  - Linux: on a P.Q.R AppImage, start the app (or ☰ → **About Gospel Getter** → **Check now**).
+
+  On each: yes = it offers X.Y.Z; **Update now** in About (or **Update and restart** in the banner) downloads and installs it and the app starts again by itself; ☰ → **About Gospel Getter** then shows **X.Y.Z**; and your bookmarks, highlights, notes, findings, reading place and settings are all still there. It's a fail if the update stops with an error (for example, that it couldn't be verified), About still shows P.Q.R after the restart, or anything is missing.
+- [ ] **2. Restore a backup into a clean profile.** On your real install, ☰ → **Export data…** → **Everything (backup)**, and save the file. Then start the app on a fresh profile and use ☰ → **Import data…** on that file:
+  - Windows: sign in as another Windows user, or quit the app and rename `%APPDATA%\com.tossbaws.gospel-getter` to `com.tossbaws.gospel-getter.real`; afterwards quit, delete the new folder and rename `.real` back.
+  - Linux: sign in as another Linux user, or quit the app and rename `~/.local/share/com.tossbaws.gospel-getter` to `com.tossbaws.gospel-getter.real`; afterwards quit, delete the new folder and rename `.real` back.
+
+  Yes = every note, bookmark, highlight and finding from your real install is there in the fresh profile. It's a fail if the import is refused or any of them is missing.
+- [ ] **3. Restart with two passages open and an unsaved note.** Open a second passage beside the first (**Open beside**). In the first passage, click a verse, choose **+ Add note**, type a few words and wait a second or two without saving; remember which verse it was. Quit the app and start it again. Yes = both passages come back, side by side; click the same verse and choose **+ Add note**: the editor says "You have unsaved text from …" with **Restore** and **Discard**, and **Restore** puts your exact text back. The text box is empty until you click **Restore**; that's expected. It's a fail if the second passage is gone, no unsaved text is offered, or **Restore** brings back different text.
+- [ ] **4. Keyboard and focus, on Windows and on Linux.** With two passages open, press Tab repeatedly. Yes = focus moves through the top bar and then both passages in order, and you can always see the focus ring. Press `P`: yes = focus switches to the other passage. Press `X`: yes = the second passage closes. Open any dialog (for example ☰ → **About Gospel Getter**) and press Esc: yes = the dialog closes and focus goes back to where it was before it opened. It's a fail if focus jumps out of order, disappears, or lands somewhere else after Esc.
+```
