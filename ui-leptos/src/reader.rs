@@ -433,7 +433,8 @@ fn recent(place: &Place, translation_code: &str) -> RecentPlace {
 }
 
 /// The place on screen, as the reader leaves it (after
-/// [`remember_leaving`]), as a recent place.
+/// [`remember_leaving`]), as a recent place: none while a jump or a step is
+/// on its way (the history keeps the place that one left, `History::depart`).
 fn recent_here(pane: PaneId) -> Option<RecentPlace> {
     with(pane, |s| {
         let code = &s.reading.as_ref()?.translation_code;
@@ -713,8 +714,8 @@ fn retry(pane: PaneId) {
     if with(pane, |s| s.history.can_retry(book_id, chapter)) {
         remember_leaving(pane);
         let leaving = recent_here(pane);
-        if let Some(going) = with(pane, |s| s.history.begin_retry(book_id, chapter)) {
-            spawn(open_step(pane, going, leaving));
+        if let Some(going) = with(pane, |s| s.history.begin_retry(book_id, chapter, leaving)) {
+            spawn(open_step(pane, going));
         }
         return;
     }
@@ -1021,7 +1022,9 @@ fn remember_leaving(pane: PaneId) {
 }
 
 /// A jump: opens the chapter (selecting `start`–`end`, if given and
-/// numbered; from the top, with `top`) and records it in the history.
+/// numbered; from the top, with `top`) and records it in the history and,
+/// with the place it left, in Recent places. A newer jump or step takes
+/// over from one on its way, the place it left included.
 fn jump_to(
     pane: PaneId,
     book_id: i64,
@@ -1032,10 +1035,19 @@ fn jump_to(
 ) -> Load {
     remember_leaving(pane);
     let leaving = recent_here(pane);
-    with(pane, |s| s.history.begin_jump());
+    let token = with(pane, |s| s.history.begin_jump(leaving));
     let open = open_passage(pane, book_id, chapter, start, end);
     Box::pin(async move {
         let (loaded, selected) = open.await;
+        // Guarded by the history's token, as a step is, not the load's: once
+        // a newer jump or step has taken over, this one never lands or
+        // records anything. A chapter turn that overtook its load isn't a
+        // jump or step, so this one is still the latest and settles, not
+        // landed; guarded by the load's token it never would, and the next
+        // jump or step would find no place on screen to leave.
+        if !with(pane, |s| s.history.current(token)) {
+            return false;
+        }
         let place = if loaded {
             if top {
                 pane.scroller().scroll_to(0.0);
@@ -1052,10 +1064,10 @@ fn jump_to(
         } else {
             None
         };
+        let leaving = with(pane, |s| s.history.end_jump(token, place.clone()));
         if let Some(place) = &place {
             record_recent(pane, leaving, place);
         }
-        with(pane, |s| s.history.end_jump(place));
         show_nav(pane);
         loaded
     })
@@ -1071,18 +1083,19 @@ fn go_history(pane: PaneId, step: i32) -> Load {
     }
     remember_leaving(pane);
     let leaving = recent_here(pane);
-    let Some(going) = with(pane, |s| s.history.begin_go(step)) else {
+    let Some(going) = with(pane, |s| s.history.begin_go(step, leaving)) else {
         return Box::pin(async { false });
     };
     show_nav(pane);
-    open_step(pane, going, leaving)
+    open_step(pane, going)
 }
 
 /// Opens the place a step back or forward (with its token) is going to.
 /// Only once it's read is it the place on screen; one that can't be read
 /// leaves the history as it was (`History::end_go`). Read, it and the place
-/// left (`leaving`) are the newest recent places.
-fn open_step(pane: PaneId, (token, place): (u64, Place), leaving: Option<RecentPlace>) -> Load {
+/// left (the history keeps it, `History::depart`) are the newest recent
+/// places.
+fn open_step(pane: PaneId, (token, place): (u64, Place)) -> Load {
     let open = open_passage(pane, place.book_id, place.chapter, place.start, place.end);
     Box::pin(async move {
         let (loaded, _) = open.await;
@@ -1096,9 +1109,11 @@ fn open_step(pane: PaneId, (token, place): (u64, Place), leaving: Option<RecentP
             } else if place.start.is_none() {
                 scroller.scroll_to(0.0);
             }
+        }
+        let leaving = with(pane, |s| s.history.end_go(token, loaded));
+        if loaded {
             record_recent(pane, leaving, &place);
         }
-        with(pane, |s| s.history.end_go(token, loaded));
         show_nav(pane);
         loaded
     })
