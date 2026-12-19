@@ -11,8 +11,9 @@
 //!   folds it.
 //! - The last verse's note, open, can be read to its end: the page scrolls
 //!   as far as its foot, where its "less" is.
-//! - The Fill width gives the text at least Normal's width, and more only
-//!   once the margin is at its widest.
+//! - The Fill width gives the text all the room past the widest margin,
+//!   and never less than Normal does: with the sidebar open, and in reading
+//!   mode, which has no sidebar and so has room to give.
 //!
 //! The notes are deleted after, and the settings and the window put back,
 //! whether or not the check passed.
@@ -70,12 +71,21 @@ const NOTE_JS: &str = "const main = document.querySelector('#reading-pane .chapt
              selected: document.querySelectorAll('.verse-selected').length,
              card: !!card && visible(card), innerHeight: window.innerHeight, innerWidth: window.innerWidth };";
 
-/// The text's and the margin's widths, in rem.
+/// Normal's text in rem (the stylesheet's `--reader-column`), the room the
+/// margin takes beside it at its narrowest and its widest (with its gap and
+/// edge), and the window from which reading mode has Fill, in px.
+const NORMAL_REM: f64 = 45.75;
+const LEAST_RESERVE_REM: f64 = 16.625;
+const MOST_RESERVE_REM: f64 = 30.625;
+const READING_FILL_PX: f64 = 1040.0;
+
+/// The text's and the margin's widths and the row's they share, in rem.
 const WIDTHS_JS: &str =
     "const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const main = document.querySelector('#reading-pane .chapter-main');
     const aside = main.querySelector('.margin-notes');
     return { shown: window.gospelGetterMargin.shown(), text: main.getBoundingClientRect().width / rem,
+             row: main.parentElement.getBoundingClientRect().width / rem, innerWidth: window.innerWidth,
              margin: aside ? aside.getBoundingClientRect().width / rem : null };";
 
 fn num(v: &Value) -> f64 {
@@ -313,32 +323,68 @@ impl Run<'_> {
         Ok(seen)
     }
 
-    /// Fill against Normal: what each gives the text and the margin.
-    async fn margin_fill(&self) -> Result<String> {
+    /// Fill against Normal, with the sidebar and in reading mode: what each
+    /// gives the text and the margin. Leaves the page in reading mode, for
+    /// the clean-up to leave.
+    async fn margin_fill(&mut self) -> Result<String> {
         let normal = self.ui.js(WIDTHS_JS, Vec::new()).await?;
         self.open_aa().await?;
         self.aa_choose("width-choices", "width", "fill").await?;
         self.close_with_escape("Aa", "aa-popover").await?;
         self.margin_open_placed().await?;
         let fill = self.ui.js(WIDTHS_JS, Vec::new()).await?;
-        let (text, margin) = (num(&fill["text"]), num(&fill["margin"]));
-        let normal_text = num(&normal["text"]);
+        let row = num(&fill["row"]);
+        let least = NORMAL_REM.min(row - LEAST_RESERVE_REM);
+        fill_is(&fill, least.max(row - MOST_RESERVE_REM))?;
         ensure!(
-            text >= normal_text - 0.05,
+            num(&fill["text"]) >= num(&normal["text"]) - 0.05,
             "Fill gives the text less than Normal does: {normal} then {fill}"
-        );
-        ensure!(
-            text <= normal_text + 0.05 || margin >= MAX_WIDTH_REM - 0.05,
-            "Fill widens the text before the margin is at its widest: {normal} then {fill}"
         );
         self.shot(
             "screenshot: notes beside the text, Fill, Chi Rho",
             MARGIN_OPEN_SHOTS[1],
         )
         .await;
-        Ok(format!(
-            "Normal's text {normal_text:.1}rem beside {:.1}rem of margin, Fill's {text:.1}rem beside {margin:.1}rem",
-            num(&normal["margin"])
-        ))
+        let mut said = format!(
+            "Normal's text {:.1}rem beside {:.1}rem of margin, Fill's {:.1}rem beside {:.1}rem",
+            num(&normal["text"]),
+            num(&normal["margin"]),
+            num(&fill["text"]),
+            num(&fill["margin"])
+        );
+        self.reading_mode_on().await?;
+        self.two_frames().await?;
+        let reading = self.ui.js(WIDTHS_JS, Vec::new()).await?;
+        if num(&reading["innerWidth"]) >= READING_FILL_PX {
+            self.margin_open_placed().await?;
+            let reading = self.ui.js(WIDTHS_JS, Vec::new()).await?;
+            fill_is(
+                &reading,
+                NORMAL_REM.max(num(&reading["row"]) - MOST_RESERVE_REM),
+            )?;
+            said.push_str(&format!(
+                "; in reading mode Fill's {:.1}rem beside {:.1}rem",
+                num(&reading["text"]),
+                num(&reading["margin"])
+            ));
+        } else {
+            said.push_str("; a window too narrow for Fill in reading mode");
+        }
+        Ok(said)
     }
+}
+
+/// Fill's text is `expected` rem wide, and past Normal's only beside the
+/// margin at its widest.
+fn fill_is(seen: &Value, expected: f64) -> Result<()> {
+    let (text, margin) = (num(&seen["text"]), num(&seen["margin"]));
+    ensure!(
+        (text - expected).abs() <= 0.05,
+        "Fill's text should be {expected:.2}rem wide: {seen}"
+    );
+    ensure!(
+        text <= NORMAL_REM + 0.05 || (margin - MAX_WIDTH_REM).abs() <= 0.05,
+        "Fill widens the text before the margin is at its widest: {seen}"
+    );
+    Ok(())
 }

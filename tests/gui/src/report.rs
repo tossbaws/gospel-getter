@@ -640,7 +640,7 @@ mod tests {
                 Check::RELAUNCH.len(),
                 Check::UPDATER.len()
             ],
-            [66, 6, 7]
+            [67, 6, 7]
         );
         assert_eq!(
             Check::UPDATER,
