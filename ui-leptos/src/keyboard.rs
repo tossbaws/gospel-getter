@@ -224,17 +224,18 @@ fn on_keydown(event: &KeyboardEvent) {
         event.prevent_default();
     }
     match route {
-        // Escape backs out one step at a time: a margin note open in place
-        // (`margin`), the search box, then an open popover or panel (closed by `surfaces`, which skips an Escape
-        // already handled here), then a cross-reference previewed in the
+        // Escape backs out one step at a time, the topmost thing first: the
+        // search box, then an open popover or panel (closed by `surfaces`,
+        // which skips an Escape already handled here), then a margin note
+        // open in place (`margin`), then a cross-reference previewed in the
         // card, then a verse selection, then reading mode (`surfaces`).
         Route::Escape => {
-            if margin::fold_open() {
-                event.prevent_default();
-            } else if page::search_shown() {
+            if page::search_shown() {
                 page::set_search_open(false);
                 event.prevent_default();
-            } else if surfaces::current().is_none() && card::ask(Ask::Escape) {
+            } else if surfaces::current().is_none()
+                && (margin::fold_open() || card::ask(Ask::Escape))
+            {
                 event.prevent_default();
             }
         }

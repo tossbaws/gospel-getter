@@ -253,6 +253,17 @@ test('one note is open at a time, and Escape folds it before it does anything el
         assert.ok(!readingMode(), 'as today');
     }));
 
+test('an open popover takes Escape before the note open under it', () =>
+    withMargin([[5, 5, LONG]], {}, async (app) => {
+        app.click(more(noteWith(app, 'Line 13.')));
+        app.open('aa');
+        await app.key('Escape');
+        assert.ok(app.surface('aa').hidden, 'Aa closed first');
+        assert.deepEqual(openNotes(app), ['John 3:5'], 'the note still open');
+        await app.key('Escape');
+        assert.deepEqual(openNotes(app), []);
+    }));
+
 test('a chapter turn and any change of layout fold the open note', () =>
     withMargin([[5, 5, LONG]], { storage: { 'gospel-getter-margin-notes': 'always' } }, async (app) => {
         const choose = (group, value) => app.click(app.document.querySelector(`#${group} [data-value="${value}"]`));
