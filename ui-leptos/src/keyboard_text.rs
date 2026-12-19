@@ -43,7 +43,8 @@ impl Press<'_> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
     /// Escape backs out one step: the search box, then (with no popover or
-    /// panel open) the card's preview, then the selection.
+    /// panel open) a margin note open in place, the card's preview, then the
+    /// selection.
     Escape,
     /// Alt+← (-1) and Alt+→ (1): back and forward through the history.
     History(i32),

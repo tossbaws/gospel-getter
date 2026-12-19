@@ -12,7 +12,7 @@
 //! would leave the app.
 //!
 //! One capturing `click` listener on the document sees a link's click
-//! before anything under it does (a margin note opening the card, a
+//! before anything under it does (a margin note opening in place, a
 //! Library row opening its passage, the click dispatcher), and keeps it
 //! from them; a middle click (`auxclick`) on one does nothing. A key
 //! press on a link arrives as a click too.

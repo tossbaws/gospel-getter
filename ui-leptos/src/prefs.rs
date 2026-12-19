@@ -250,7 +250,7 @@ mod tests {
                     "width",
                     "gospel-getter-width",
                     "normal",
-                    vec!["narrow", "normal", "wide"]
+                    vec!["narrow", "normal", "wide", "fill"]
                 ),
                 (
                     "layout",

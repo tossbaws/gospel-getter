@@ -413,6 +413,28 @@ fn specificity_counts_as_the_cascade_does() {
     assert_eq!(specificity(".verse .verse-num::after"), (0, 2, 1));
 }
 
+/// Where "Always" puts the margin beside the text, outside reading mode.
+const ALWAYS: &str = r#":root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split])"#;
+
+/// The room the stylesheet keeps beside the text for the margin, in rem, at
+/// its narrowest and its widest: margin_text.rs's MIN_WIDTH_REM and
+/// MAX_WIDTH_REM, each with its GAP_REM and EDGE_REM, read from its source.
+/// So neither the constants nor the stylesheet's lengths move alone.
+fn margin_reserve() -> (f64, f64) {
+    let constant = |name: &str| -> f64 {
+        let source = piece("margin_text.rs");
+        let declared = format!("pub const {name}: f64 = ");
+        let from = source.find(&declared).expect(name) + declared.len();
+        let value = &source[from..from + source[from..].find(';').expect(name)];
+        value.parse().expect(name)
+    };
+    let beside = constant("GAP_REM") + constant("EDGE_REM");
+    (
+        constant("MIN_WIDTH_REM") + beside,
+        constant("MAX_WIDTH_REM") + beside,
+    )
+}
+
 /// Notes beside the text, "Always", outside reading mode: reading mode's
 /// shape for the text (no faded neighbors or nav hint), the bar and the
 /// sidebar as in normal reading, and the column and the margin one group
@@ -422,8 +444,8 @@ fn specificity_counts_as_the_cascade_does() {
 /// No other rule for the same thing outranks them, before or after them.
 #[test]
 fn notes_beside_the_text_always_takes_reading_modes_shape_beside_the_sidebar() {
-    const ALWAYS: &str = r#":root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split])"#;
     let rules = rules();
+    let (least, most) = margin_reserve();
     let always = |what: &str| {
         let selector = format!("{ALWAYS} {what}");
         rules
@@ -436,14 +458,16 @@ fn notes_beside_the_text_always_takes_reading_modes_shape_beside_the_sidebar() {
         (".nav-hint", &["display: none;"]),
         (
             ".container",
-            &["max-width: calc(var(--reader-column) + 3rem + 22.625rem);"],
+            &[&format!(
+                "max-width: calc(var(--reader-column) + 3rem + {most}rem);"
+            )],
         ),
         (".reading-row", &["justify-content: flex-start;"]),
         (
             ".chapter-main",
             &[
                 "flex: 1 1 var(--reader-column);",
-                "max-width: min(var(--reader-column), calc(100% - 16.625rem));",
+                &format!("max-width: min(var(--reader-column), calc(100% - {least}rem));"),
                 "min-width: min(var(--column-min), 100%);",
             ],
         ),
@@ -470,9 +494,7 @@ fn notes_beside_the_text_always_takes_reading_modes_shape_beside_the_sidebar() {
     ] {
         assert_eq!(pref.values.list(), ["off", "on"], "{}", pref.name);
     }
-    // 16.625rem and 22.625rem are the margin (14rem to 20rem), its gap and
-    // its edge (2.625rem together): margin_text.rs's constants, which its
-    // `the_margin_needs_14rem_beside_the_text` pins to the same widths.
+    assert_eq!((least, most), (16.625, 30.625), "14rem to 28rem of margin");
 
     // The cascade: every other rule on screen that sets the same property
     // of the same thing, and could apply with "Always" (not reading mode's,
@@ -525,6 +547,142 @@ fn notes_beside_the_text_always_takes_reading_modes_shape_beside_the_sidebar() {
     // The base rules it overrides are among them, so the scan sees them.
     for base in [".chapter-main", ".container", ".reading-row"] {
         assert!(outranked.iter().any(|s| s == base), "{base}: {outranked:?}");
+    }
+}
+
+/// Fill (Aa's Width) where the notes sit beside the text, "Always" or in
+/// reading mode: the text takes what the widest margin leaves, with no cap,
+/// and never less than Normal gives it (M1). Everywhere else (notes Off,
+/// Compare, two panes, print, the neighbors beside it) only Wide's columns
+/// apply to it: no other rule names it.
+#[test]
+fn fill_gives_the_text_the_room_the_notes_leave() {
+    let rules = rules();
+    let (least, most) = margin_reserve();
+    let html = custom_properties(&screen_rule(&rules, "html").body);
+    let normal = property(&html, "--reader-column");
+    let always = format!(r#"{ALWAYS}[data-width="fill"]"#);
+    let reading = r#":root[data-reader-mode="on"][data-width="fill"]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split])"#;
+    // A window this wide holds Normal's text, the narrowest margin, the
+    // page's padding on the left and a scroll bar (17px).
+    let holds_normal = normal.trim_end_matches("rem").parse::<f64>().unwrap() + least + 1.5;
+    assert!(holds_normal * 16.0 + 17.0 <= 65.0 * 16.0);
+    let reading_wide = "@media screen and (min-width: 65rem)";
+    let expected = [
+        (
+            "@media screen",
+            format!("{always} .container"),
+            "max-width: none;".to_owned(),
+        ),
+        (
+            "@media screen",
+            format!("{always} .chapter-main"),
+            format!(
+                "max-width: max(min({normal}, calc(100% - {least}rem)), calc(100% - {most}rem));"
+            ),
+        ),
+        (
+            reading_wide,
+            format!("{reading} .container"),
+            "max-width: none;".to_owned(),
+        ),
+        (
+            reading_wide,
+            format!("{reading} .reading-row"),
+            "justify-content: flex-start;".to_owned(),
+        ),
+        (
+            reading_wide,
+            format!("{reading} .chapter-main"),
+            format!("max-width: max({normal}, calc(100% - {most}rem));"),
+        ),
+    ];
+    let found: Vec<(&str, String, String)> = rules
+        .iter()
+        .filter(|r| r.selector.contains(r#"[data-width="fill"]"#) && r.at_rule.is_some())
+        .map(|r| {
+            (
+                r.at_rule.as_deref().unwrap_or_default(),
+                r.selector.clone(),
+                r.body.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(found, expected);
+    // Outside any at-rule: Wide's columns, shared, and nothing else.
+    let shared: Vec<&str> = rules
+        .iter()
+        .filter(|r| r.selector.contains("fill\"]") && r.at_rule.is_none())
+        .map(|r| r.selector.as_str())
+        .collect();
+    assert_eq!(
+        shared,
+        [r#":root[data-width="wide"], :root[data-width="fill"]"#]
+    );
+    // They outrank the rules they change, whatever their order.
+    for (wins, over) in [
+        (&always, format!("{ALWAYS} .chapter-main")),
+        (
+            &reading.to_owned(),
+            r#":root[data-reader-mode="on"] .chapter-main"#.to_owned(),
+        ),
+    ] {
+        assert!(specificity(&format!("{wins} .chapter-main")) > specificity(&over));
+    }
+}
+
+/// A note open in place ("more"): a layer in the popovers' surface with a
+/// hairline and a soft shadow, above its neighbors and below the selection
+/// card, its words where they were (no border, no padding but below them).
+/// The reference line's pencil keeps its room at rest, so showing it on
+/// hover or keyboard focus moves nothing.
+#[test]
+fn a_note_open_in_place_is_a_layer_over_its_neighbors() {
+    let rules = rules();
+    let screen = |selector: &str| {
+        &rules
+            .iter()
+            .find(|r| {
+                r.at_rule.as_deref() == Some("@media screen") && selectors(r).any(|s| s == selector)
+            })
+            .unwrap_or_else(|| panic!("expected an `@media screen` rule for `{selector}`"))
+            .body
+    };
+    const OPEN: &str = ".margin-notes .margin-note.is-open";
+    let open = screen(OPEN);
+    let surface = &screen_rule(&rules, ".popover").body;
+    for declaration in ["background: var(--option-bg);", "var(--accent-dim)"] {
+        assert!(open.contains(declaration) && surface.contains(declaration));
+    }
+    let z = |body: &str| -> i32 {
+        declarations(body)
+            .into_iter()
+            .find(|(name, _)| name == "z-index")
+            .map_or(0, |(_, value)| value.parse().unwrap())
+    };
+    assert!(z(screen(".margin-note")) < z(open));
+    assert!(z(open) < z(&screen_rule(&rules, ".selection-card").body));
+    let names: Vec<String> = declarations(open).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(
+        names,
+        [
+            "z-index",
+            "padding-bottom",
+            "background",
+            "border-radius",
+            "box-shadow"
+        ],
+        "nothing that moves its words"
+    );
+    // Over the scrim every margin note sits on.
+    assert!(specificity(OPEN) > specificity(".margin-notes .margin-note"));
+    assert!(screen(".margin-note.is-open .margin-note-body").contains("max-height: none;"));
+    assert!(!screen(".margin-note").contains("cursor"));
+    assert!(screen(".margin-note.is-folded").contains("cursor: pointer;"));
+
+    assert!(screen(".margin-note-ref::after").contains("opacity: 0;"));
+    for shown in [":hover", ":focus-visible"] {
+        assert!(screen(&format!(".margin-note-ref{shown}::after")).contains("opacity: 1;"));
     }
 }
 
@@ -2262,9 +2420,10 @@ fn print_ignores_saved_reader_preferences() {
         .iter()
         .filter(|r| selectors(r).any(|s| s.starts_with(r#":root[data-reader-mode="on"]"#)))
     {
-        assert_eq!(
-            rule.at_rule.as_deref(),
-            Some("@media screen"),
+        assert!(
+            rule.at_rule
+                .as_deref()
+                .is_some_and(|at| at == "@media screen" || at.starts_with("@media screen and ")),
             "reading-mode layout `{}` should be screen-only so it can't alter print",
             rule.selector
         );
@@ -3974,12 +4133,13 @@ fn the_selection_card_floats_over_the_text() {
     assert!(block_after(CSS, "@media print").contains(".selection-card"));
 }
 
-/// Aa's Width row: Narrow, Normal and Wide, as a labelled group of buttons
+/// Aa's Width row: Narrow, Normal, Wide and Fill, as a labelled group of buttons
 /// over a hidden <select> like line spacing, Normal by default (no
 /// attribute, so nothing changes for anyone who never chose). Normal keeps
 /// the widths the columns always had, 492px in three columns (the
 /// container's 1100px) and 732px in reading mode (its 780px); Narrow and
-/// Wide set both. It's a display setting the backup carries (`width`).
+/// Wide set both, and Fill sets what Wide does (its own rules are only for
+/// where the notes sit beside the text, `fill_gives_the_text_the_room_the_notes_leave`). It's a display setting the backup carries (`width`).
 #[test]
 fn width_is_a_display_setting_in_aa() {
     assert_eq!(
@@ -3988,6 +4148,7 @@ fn width_is_a_display_setting_in_aa() {
             ("narrow".to_owned(), "Narrow".to_owned()),
             ("normal".to_owned(), "Normal".to_owned()),
             ("wide".to_owned(), "Wide".to_owned()),
+            ("fill".to_owned(), "Fill".to_owned()),
         ]
     );
     assert_eq!(script_preset("width-select").1, "normal");
@@ -4024,7 +4185,12 @@ fn width_is_a_display_setting_in_aa() {
     for (width, expected_column, expected_reading) in
         [("narrow", 416.0, 592.0), ("wide", 592.0, 880.0)]
     {
-        let rule = screen_rule(&rules, &format!(r#":root[data-width="{width}"]"#));
+        let root = format!(r#":root[data-width="{width}"]"#);
+        let selector = match width {
+            "wide" => format!(r#"{root}, :root[data-width="fill"]"#),
+            _ => root,
+        };
+        let rule = screen_rule(&rules, &selector);
         let props = custom_properties(&rule.body);
         assert_eq!(px(property(&props, "--column")), expected_column, "{width}");
         assert_eq!(

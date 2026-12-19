@@ -939,9 +939,10 @@ fn on_menu_toggle_key(surface: Surface, event: &KeyboardEvent) {
 // ---- Listening.
 
 /// Escape backs out one step at a time: first the search panel, then
-/// whichever popover or panel is open, then a verse selection, then reading
-/// mode. The keyboard dispatcher (`keyboard`) runs first (it's registered
-/// before this) and marks an Escape that closed search or cleared a verse
+/// whichever popover or panel is open, then a margin note open in place,
+/// then a verse selection, then reading mode. The keyboard dispatcher
+/// (`keyboard`) runs first (it's registered before this) and marks an
+/// Escape that closed search, folded a margin note or cleared a verse
 /// selection as handled. About's Escape never comes here: About has the
 /// keyboard while it's open (`about`).
 fn on_escape(event: &KeyboardEvent) {

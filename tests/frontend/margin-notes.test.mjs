@@ -5,8 +5,9 @@
 // verse where the window is too narrow; none while comparing, or with Aa's
 // "Notes beside the text" Off (or out of reading mode, by default), a
 // setting kept on this computer and never in a backup ("Always", outside
-// reading mode, is notes-beside.test.mjs's). Read-only: a note opens the
-// selection card with its verses selected. Against the real backend.
+// reading mode, is notes-beside.test.mjs's). Read-only: a note's reference
+// line opens the selection card with its verses selected, and a long
+// note's "more" opens it in place. Against the real backend.
 // jsdom has no layout: `layOut` gives the page one.
 
 import { after, test } from 'node:test';
@@ -22,7 +23,9 @@ const MATTHEW = bookId('Matthew');
  * A laid-out page, set up before the page's scripts run: the window
  * `width` px wide (as the page's root says), the reading column from 420px
  * to 1180px and 100px down, verse n 60n px down the column (50px tall, its
- * number 2px lower), each margin note 40px tall, and nothing scrolled.
+ * number 2px lower), each margin note 40px tall (its words' full height
+ * while it's open in place), a note's words cut short at 180px, 20px a
+ * line, and nothing scrolled.
  */
 function layOut(width) {
     return (window) => {
@@ -31,9 +34,23 @@ function layOut(width) {
             configurable: true,
             get() { return this === html() ? width : 0; },
         });
+        const lines = (el) => 20 * (el.innerHTML.split('<br>').length);
+        const isBody = (el) => el.classList.contains('margin-note-body');
+        const isOpen = (el) => !!el.closest('.margin-note.is-open');
+        Object.defineProperty(window.Element.prototype, 'scrollHeight', {
+            configurable: true,
+            get() { return isBody(this) ? lines(this) : 0; },
+        });
+        Object.defineProperty(window.Element.prototype, 'clientHeight', {
+            configurable: true,
+            get() { return !isBody(this) ? 0 : isOpen(this) ? lines(this) : Math.min(lines(this), 180); },
+        });
         Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', {
             configurable: true,
-            get() { return this.classList.contains('margin-note') ? 40 : 0; },
+            get() {
+                if (!this.classList.contains('margin-note')) return 0;
+                return isOpen(this) ? lines(this.querySelector('.margin-note-body')) : 40;
+            },
         });
         const measured = window.HTMLElement.prototype.getBoundingClientRect;
         window.HTMLElement.prototype.getBoundingClientRect = function () {
@@ -105,9 +122,9 @@ test('in reading mode the notes sit in the margin beside their verses, in verse 
         assert.equal(rules.length, 1);
         assert.equal(rules[0].getAttribute('aria-hidden'), 'true');
         assert.deepEqual([rules[0].style.top, rules[0].style.height], ['960px', '170px']);
-        // 1600px wide, the column ending at 1180px: 380px beside it, at
-        // most 20rem of it.
-        assert.equal(aside.style.getPropertyValue('--margin-width'), '320px');
+        // 1600px wide, the column ending at 1180px: 420px beside it, less
+        // the gap and the edge (42px).
+        assert.equal(aside.style.getPropertyValue('--margin-width'), '378px');
         // The notes are buttons a keyboard reaches; nothing traps focus.
         for (const button of aside.querySelectorAll('.margin-note-ref')) assert.equal(button.type, 'button');
         assert.deepEqual(app.consoleErrors, []);
@@ -119,18 +136,168 @@ test('in Flowing a note sits beside its verse number', () =>
         assert.deepEqual(marginNotes(app).map((n) => n.top), ['962px']);
     }));
 
-test('a margin note, its reference or its more opens the card with its verses selected and the note in it', () =>
+test('a margin note’s reference line opens the card with its verses selected and the note in it; a short note’s words do nothing', () =>
     withMargin([[16, 18, 'For God so loved.'], [21, 21, 'Light.']], {}, async (app) => {
+        const reference = margin(app).querySelector('.margin-note-ref');
+        assert.equal(reference.tagName, 'BUTTON', 'Enter and Space press it');
+        assert.equal(reference.title, 'Edit');
+        assert.equal(reference.getAttribute('aria-label'), 'Edit note on John 3:16–18');
         await clickAndWait(app, margin(app).querySelector('.margin-note[data-note-id] .margin-note-ref'), 'list_notes');
         assert.deepEqual(app.selectedVerseNumbers(), [16, 17, 18]);
         assert.deepEqual(cardNotes(app), ['For God so loved.']);
-        // A click anywhere on another note does the same; the click goes no
-        // further (the selection isn't cleared as a click away would).
-        const light = [...margin(app).querySelectorAll('.margin-note')].find((n) => n.textContent.includes('Light.'));
-        await clickAndWait(app, light.querySelector('.margin-note-body'), 'list_notes');
+        // A click on a short note's words does nothing: the selection stays
+        // (the click goes no further, where a click away would clear it),
+        // and nothing opens in place.
+        const light = noteWith(app, 'Light.');
+        app.click(light.querySelector('.margin-note-body'));
+        await frame(app);
+        assert.deepEqual(app.selectedVerseNumbers(), [16, 17, 18]);
+        assert.deepEqual(cardNotes(app), ['For God so loved.']);
+        assert.equal(light.className, 'margin-note');
+        assert.ok(light.querySelector('.margin-note-more').hidden);
+        // Its reference opens it.
+        await clickAndWait(app, light.querySelector('.margin-note-ref'), 'list_notes');
         assert.deepEqual(app.selectedVerseNumbers(), [21]);
         assert.deepEqual(cardNotes(app), ['Light.']);
         assert.ok(!app.document.getElementById('note-overlay') || app.document.getElementById('note-overlay').hidden, 'no editor');
+    }));
+
+const LONG = Array.from({ length: 13 }, (_, i) => `Line ${i + 1}.`).join('\n');
+const LONG_TOO = LONG.replaceAll('Line', 'Point');
+const noteWith = (app, text) => [...margin(app).querySelectorAll('.margin-note')].find((n) => n.textContent.includes(text));
+const more = (note) => note.querySelector('.margin-note-more');
+const openNotes = (app) => [...app.document.querySelectorAll('.margin-note.is-open')].map((n) => n.querySelector('.margin-note-ref').textContent);
+/** What a note shows of its fold: its classes' state and its button. */
+const foldOf = (note) => ({
+    folded: note.classList.contains('is-folded'), open: note.classList.contains('is-open'),
+    button: more(note).hidden ? null : more(note).textContent, expanded: more(note).getAttribute('aria-expanded'),
+    label: more(note).getAttribute('aria-label'),
+});
+const FOLDED = { folded: true, open: false, button: 'more', expanded: 'false' };
+const OPEN = { folded: false, open: true, button: 'less', expanded: 'true' };
+const nothingSelected = (app) => {
+    assert.deepEqual(app.selectedVerseNumbers(), []);
+    assert.equal(app.document.getElementById('selection-card')?.isConnected ?? false, false, 'no card');
+};
+
+test('“more” opens a long note in place, over the notes below it, and “less” folds it; nothing is selected and no card opens', () =>
+    withMargin([[5, 5, LONG], [6, 6, 'Short.'], [16, 18, LONG_TOO]], {}, async (app) => {
+        const long = noteWith(app, 'Line 13.');
+        const label = (word) => `${word} of the note on John 3:5`;
+        const tops = marginNotes(app).map((n) => n.top);
+        assert.deepEqual(foldOf(long), { ...FOLDED, label: label('More') });
+        assert.equal(more(long).getAttribute('aria-controls'), long.querySelector('.margin-note-body').id);
+        const before = app.calls.length;
+        app.click(more(long));
+        assert.deepEqual(foldOf(long), { ...OPEN, label: label('Less') });
+        assert.ok(long.offsetHeight > 40);
+        nothingSelected(app);
+        // Placed again in the same layout (a font came in, say): still
+        // open, and no note moved.
+        app.window.dispatchEvent(new app.window.Event('resize'));
+        await frame(app);
+        assert.deepEqual(openNotes(app), ['John 3:5']);
+        assert.deepEqual(marginNotes(app).map((n) => n.top), tops);
+        app.click(more(long));
+        assert.deepEqual(foldOf(long), { ...FOLDED, label: label('More') });
+        app.window.dispatchEvent(new app.window.Event('resize'));
+        await frame(app);
+        assert.deepEqual(foldOf(long), { ...FOLDED, label: label('More') });
+        assert.deepEqual(marginNotes(app).map((n) => n.top), tops);
+        nothingSelected(app);
+        assert.equal(app.calls.length, before, 'the backend was asked nothing');
+        assert.deepEqual(app.consoleErrors, []);
+    }));
+
+test('a click on a long note’s words opens and folds it, unless it ends a text selection; its reference line opens the card', () =>
+    withMargin([[5, 5, LONG], [6, 6, 'Short.']], {}, async (app) => {
+        const long = noteWith(app, 'Line 13.');
+        const words = long.querySelector('.margin-note-body');
+        app.click(words);
+        assert.deepEqual(openNotes(app), ['John 3:5']);
+        app.window.getSelection().selectAllChildren(words);
+        app.click(words);
+        assert.deepEqual(openNotes(app), ['John 3:5'], 'its words being selected, to copy');
+        app.window.getSelection().removeAllRanges();
+        app.click(words);
+        assert.deepEqual(openNotes(app), []);
+        nothingSelected(app);
+        await clickAndWait(app, long.querySelector('.margin-note-ref'), 'list_notes');
+        assert.deepEqual(app.selectedVerseNumbers(), [5]);
+        assert.equal(cardNotes(app).length, 1);
+        assert.deepEqual(openNotes(app), []);
+    }));
+
+test('one note is open at a time, and Escape folds it before it does anything else', () =>
+    withMargin([[5, 5, LONG], [16, 18, LONG_TOO]], {}, async (app) => {
+        const [first, second] = [noteWith(app, 'Line 13.'), noteWith(app, 'Point 13.')];
+        app.click(more(first));
+        app.click(more(second));
+        assert.deepEqual(openNotes(app), ['John 3:16–18']);
+        assert.equal(more(first).textContent, 'more');
+        assert.equal(more(first).getAttribute('aria-expanded'), 'false');
+        const readingMode = () => app.document.documentElement.dataset.readerMode === 'on';
+        // A selection, and reading mode: both wait for the next Escapes.
+        await clickAndWait(app, app.verse(20), 'list_notes');
+        assert.deepEqual(openNotes(app), ['John 3:16–18'], 'a verse click leaves it open');
+        let event = await app.key('Escape');
+        assert.ok(event.defaultPrevented, 'consumed');
+        assert.deepEqual(openNotes(app), []);
+        assert.deepEqual(app.selectedVerseNumbers(), [20]);
+        assert.ok(readingMode());
+        event = await app.key('Escape');
+        assert.ok(event.defaultPrevented);
+        assert.deepEqual(app.selectedVerseNumbers(), []);
+        assert.ok(readingMode());
+        await app.key('Escape');
+        assert.ok(!readingMode(), 'as today');
+    }));
+
+test('an open popover takes Escape before the note open under it', () =>
+    withMargin([[5, 5, LONG]], {}, async (app) => {
+        app.click(more(noteWith(app, 'Line 13.')));
+        app.open('aa');
+        await app.key('Escape');
+        assert.ok(app.surface('aa').hidden, 'Aa closed first');
+        assert.deepEqual(openNotes(app), ['John 3:5'], 'the note still open');
+        await app.key('Escape');
+        assert.deepEqual(openNotes(app), []);
+    }));
+
+test('a chapter turn and any change of layout fold the open note', () =>
+    withMargin([[5, 5, LONG]], { storage: { 'gospel-getter-margin-notes': 'always' } }, async (app) => {
+        const choose = (group, value) => app.click(app.document.querySelector(`#${group} [data-value="${value}"]`));
+        const changes = {
+            resize: () => {
+                app.window.innerWidth += 10;
+                app.window.dispatchEvent(new app.window.Event('resize'));
+            },
+            Width: () => choose('width-choices', 'fill'),
+            'text size': () => app.click(app.document.getElementById('text-size-up')),
+            'notes setting': () => choose('notes-beside-choices', 'reading'),
+        };
+        for (const [what, change] of Object.entries(changes)) {
+            app.click(more(noteWith(app, 'Line 13.')));
+            assert.deepEqual(openNotes(app), ['John 3:5'], what);
+            change();
+            await frame(app);
+            assert.equal(shown(app), 'margin', what);
+            assert.deepEqual(openNotes(app), [], what);
+            assert.equal(more(noteWith(app, 'Line 13.')).textContent, 'more', what);
+        }
+        // Away and back: folded, and Escape has nothing to fold.
+        app.click(more(noteWith(app, 'Line 13.')));
+        for (const [key, heading] of [['ArrowRight', 'John 4'], ['ArrowLeft', 'John 3']]) {
+            const before = app.calls.length;
+            app.key(key);
+            await app.waitForHeading(heading);
+            await app.idle(before, 'list_notes');
+            await frame(app);
+            assert.deepEqual(openNotes(app), [], heading);
+        }
+        assert.equal(more(noteWith(app, 'Line 13.')).textContent, 'more');
+        await app.key('Escape');
+        assert.equal(app.document.documentElement.dataset.readerMode, undefined, 'Escape left reading mode');
     }));
 
 test('a margin note shows its Markdown, and a reference in it goes to its passage rather than opening the card', () =>
@@ -198,6 +365,7 @@ test('a note on a verse the translation does not number sits by the verse before
         const [note] = marginNotes(app);
         assert.equal(note.label, 'Note on Matthew 17:21');
         assert.equal(note.reference, 'Matthew 17:21 (not numbered in this translation)');
+        assert.equal(margin(app).querySelector('.margin-note-ref').getAttribute('aria-label'), 'Edit note on Matthew 17:21 (not numbered in this translation)');
         assert.equal(note.top, '1200px', 'beside verse 20');
         assert.ok(margin(app).querySelector('.margin-note').classList.contains('is-elsewhere'));
         await clickAndWait(app, margin(app).querySelector('.margin-note-ref'), 'list_notes');

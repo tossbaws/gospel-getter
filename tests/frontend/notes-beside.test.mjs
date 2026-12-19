@@ -137,7 +137,7 @@ test('choosing Always shows the margin outside reading mode, with the chapter’
         assert.equal(margin(app).getAttribute('aria-label'), 'Your notes');
         // Ten lines before "more" (B5), and as wide as the room allows.
         assert.equal(margin(app).style.getPropertyValue('--margin-fold-lines'), '10');
-        assert.equal(margin(app).style.getPropertyValue('--margin-width'), '320px');
+        assert.equal(margin(app).style.getPropertyValue('--margin-width'), '378px');
         // The text is untouched, and the page is the app's, not reading mode's.
         assert.equal(app.document.querySelector('.chapter-main .chapter-text').outerHTML, text);
         assert.ok(!el(app, 'library-toggle').hidden);
