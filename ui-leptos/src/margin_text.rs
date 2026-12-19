@@ -21,7 +21,10 @@ use crate::reader_text::escape_html;
 /// instead.
 pub const MIN_WIDTH_REM: f64 = 14.0;
 /// The widest it's drawn, in rem: wider, its lines get too long to read.
-pub const MAX_WIDTH_REM: f64 = 20.0;
+/// ui/style.css holds this much free beside the text (the "Always" rules'
+/// 30.625rem, with the gap and the edge): move them together;
+/// frontend_markup.rs fails if they differ.
+pub const MAX_WIDTH_REM: f64 = 28.0;
 /// Between the text and the margin (the reading column's own padding, so
 /// the margin starts at its container's edge), in rem.
 pub const GAP_REM: f64 = 1.5;
@@ -226,24 +229,40 @@ pub fn label(reference: &str) -> String {
 /// beside.
 pub const NOT_NUMBERED: &str = "not numbered in this translation";
 
+/// What a note's fold button says: "more", or "less" while it's open.
+pub fn more_text(open: bool) -> &'static str {
+    if open { "less" } else { "more" }
+}
+
+/// What the fold button is called, for a screen reader: it starts with the
+/// word it shows, so saying that word presses it.
+pub fn more_label(reference: &str, open: bool) -> String {
+    let word = if open { "Less" } else { "More" };
+    format!("{word} of the note on {reference}")
+}
+
 /// One note in the margin: its reference (small; a button that opens the
-/// card with it), then its words as Markdown, folded past [`FOLD_LINES`]
-/// with "more" (which `margin` shows only where the words are cut short).
-/// A note beside a verse it isn't on says so after its reference.
+/// card to edit it), then its words as Markdown, folded past [`FOLD_LINES`]
+/// with "more", which opens it in place (and which `margin` shows only
+/// where the words are cut short). A note beside a verse it isn't on says
+/// so after its reference.
 pub fn note_html(note: &SelectionNote, anchor: Anchor) -> String {
     let id = note.id;
     let reference = escape_html(&note.reference);
-    let (class, aside) = if anchor.own {
-        ("", String::new())
+    let (class, aside, edit) = if anchor.own {
+        ("", String::new(), format!("Edit note on {reference}"))
     } else {
         (
             " is-elsewhere",
             format!(r#" <span class="margin-note-where">({NOT_NUMBERED})</span>"#),
+            format!("Edit note on {reference} ({NOT_NUMBERED})"),
         )
     };
     format!(
-        r#"<article class="margin-note{class}" data-note-id="{id}" aria-label="{label}"><button type="button" class="margin-note-ref" data-note-id="{id}">{reference}{aside}</button><div class="margin-note-body note-text" id="margin-note-body-{id}">{body}</div><button type="button" class="margin-note-more note-link" data-note-id="{id}" aria-label="More of the note on {reference}" hidden>more</button></article>"#,
+        r#"<article class="margin-note{class}" data-note-id="{id}" aria-label="{label}"><button type="button" class="margin-note-ref" data-note-id="{id}" aria-label="{edit}" title="Edit">{reference}{aside}</button><div class="margin-note-body note-text" id="margin-note-body-{id}">{body}</div><button type="button" class="margin-note-more note-link" data-note-id="{id}" aria-expanded="false" aria-controls="margin-note-body-{id}" aria-label="{more_label}" hidden>{more}</button></article>"#,
         label = escape_html(&label(&note.reference)),
+        more_label = escape_html(&more_label(&note.reference, false)),
+        more = more_text(false),
         body = note_markdown::note_html(&note.body, &note.links, &[], Layout::Blocks),
     )
 }
@@ -491,7 +510,7 @@ mod tests {
         assert_eq!(width(266.0, 16.0), Some(224.0));
         assert_eq!(width(265.9, 16.0), None);
         assert_eq!(width(300.0, 16.0), Some(258.0));
-        assert_eq!(width(1000.0, 16.0), Some(320.0), "at most 20rem");
+        assert_eq!(width(1000.0, 16.0), Some(448.0), "at most 28rem");
         assert_eq!(width(0.0, 16.0), None);
     }
 
@@ -523,16 +542,16 @@ mod tests {
             r#"<article class="margin-note" data-note-id="1" aria-label="Note on John 3:16–18">"#
         ));
         assert!(html.contains(
-            r#"<button type="button" class="margin-note-ref" data-note-id="1">John 3:16–18</button>"#
+            r#"<button type="button" class="margin-note-ref" data-note-id="1" aria-label="Edit note on John 3:16–18" title="Edit">John 3:16–18</button>"#
         ));
         // The reader's words, as the card shows them: Markdown, anything
         // else escaped, a line break kept.
         assert!(html.contains(
             r#"<div class="margin-note-body note-text" id="margin-note-body-1"><p>For &lt;God&gt; &amp; &quot;world&quot;<br>so loved</p></div>"#
         ));
-        assert!(
-            html.contains(r#"aria-label="More of the note on John 3:16–18" hidden>more</button>"#)
-        );
+        assert!(html.contains(
+            r#"aria-expanded="false" aria-controls="margin-note-body-1" aria-label="More of the note on John 3:16–18" hidden>more</button>"#
+        ));
         assert!(
             html.find("data-note-id=\"1\" aria-label").unwrap()
                 < html.find("data-note-id=\"2\" aria-label").unwrap()
@@ -547,6 +566,9 @@ mod tests {
         assert!(html.contains(r#"class="margin-note is-elsewhere""#));
         assert!(html.contains(
             r#">Matthew 17:21 <span class="margin-note-where">(not numbered in this translation)</span></button>"#
+        ));
+        assert!(html.contains(
+            r#"aria-label="Edit note on Matthew 17:21 (not numbered in this translation)""#
         ));
         assert_eq!(
             marker_html(&n),
@@ -578,7 +600,7 @@ mod tests {
         assert!(html.ends_with("</article></aside>"));
         // Each labelled with its full reference, the one label style.
         assert!(html.contains(
-            r#"<button type="button" class="margin-note-ref" data-note-id="1">John 3:3–5</button>"#
+            r#"<button type="button" class="margin-note-ref" data-note-id="1" aria-label="Edit note on John 3:3–5" title="Edit">John 3:3–5</button>"#
         ));
         let at = |id: i64| {
             html.find(&format!(
@@ -631,6 +653,18 @@ mod tests {
         assert!(!cut_short(full(10) + 1.0, shown(10)));
         assert!(cut_short(full(11), shown(11)));
         assert!(!cut_short(full(6), shown(6)));
+    }
+
+    #[test]
+    fn the_fold_button_is_called_by_the_word_it_shows() {
+        for (open, word, label) in [
+            (false, "more", "More of the note on John 3:16"),
+            (true, "less", "Less of the note on John 3:16"),
+        ] {
+            assert_eq!(more_text(open), word);
+            assert_eq!(more_label("John 3:16", open), label);
+            assert!(label.to_lowercase().starts_with(word));
+        }
     }
 
     #[test]

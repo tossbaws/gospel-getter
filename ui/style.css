@@ -421,7 +421,8 @@ html {
        size in Literata (measured in WebKitGTK); Narrow is 416px (52)
        and Wide 592px (74). Reading mode's single column is wider:
        732px at Normal, as it has always been (92), with Narrow at
-       592px (74) and Wide at 880px (111). The faded neighbors give
+       592px (74) and Wide at 880px (111). Fill is Wide, except
+       where the notes sit beside the text (see "Fill" below). The faded neighbors give
        way first, down to --side-min, and the column only then, never
        below --column-min: 400px, 50 characters (see .chapter-side). */
     --column: 30.75rem;
@@ -442,7 +443,8 @@ html {
     --reader-column: 37rem;
 }
 
-:root[data-width="wide"] {
+:root[data-width="wide"],
+:root[data-width="fill"] {
     --column: 37rem;
     --reader-column: 55rem;
 }
@@ -3139,7 +3141,7 @@ body {
        verse, like notes in a printed Bible's margin. The margin is
        placed beside the column, never in the flow, so it can't move
        the text; margin.rs sets its width
-       (--margin-width, from 14rem to 20rem, by the room there is),
+       (--margin-width, from 14rem to 28rem, by the room there is),
        how many lines a note shows before "more"
        (--margin-fold-lines, faded at the foot) and each note's top.
        The notes are the UI's words, not scripture's: in the UI
@@ -3160,6 +3162,11 @@ body {
         position: absolute;
         left: 0.6rem;
         right: 0;
+    }
+
+    /* A note that folds opens and folds at a click on its words. */
+    .margin-note.is-folded,
+    .margin-note.is-open {
         cursor: pointer;
     }
 
@@ -3174,6 +3181,25 @@ body {
         padding: 0;
         text-align: left;
         cursor: pointer;
+    }
+
+    /* The reference line opens the card to edit the note: a pencil
+       says so under the pointer and on keyboard focus. Its room is
+       kept at rest, so showing it can't wrap a long line. */
+    .margin-note-ref::after {
+        content: ' \270E';
+        opacity: 0;
+    }
+
+    .margin-note-ref:hover,
+    .margin-note-ref:focus-visible {
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    .margin-note-ref:hover::after,
+    .margin-note-ref:focus-visible::after {
+        opacity: 1;
     }
 
     .margin-note-where {
@@ -3199,6 +3225,27 @@ body {
         right: 0;
         bottom: 0;
         font-size: max(11px, calc(0.75rem * var(--ui-scale)));
+    }
+
+    /* A note open in place (margin.rs): a layer over the notes below
+       it, in the popovers' surface, hairline and shadow. The panel's
+       edges are drawn by the shadow's spread, not by padding or a
+       border, so the words stay where they were; "less" has the
+       line below them. Above its neighbors and their rules, below
+       the selection card (12). */
+    .margin-notes .margin-note.is-open {
+        z-index: 5;
+        padding-bottom: 1.5em;
+        background: var(--option-bg);
+        border-radius: var(--radius-s);
+        box-shadow:
+            0 0 0 0.55rem var(--option-bg),
+            0 0 0 calc(0.55rem + 1px) var(--accent-dim),
+            0 0.6rem 1.6rem rgba(0, 0, 0, 0.4);
+    }
+
+    .margin-note.is-open .margin-note-body {
+        max-height: none;
     }
 
     .margin-rule {
@@ -3616,14 +3663,16 @@ body {
    reading). No faded neighbors or nav hint; the column and the
    margin are one group, left-aligned in the room beside the
    sidebar. The container holds the column and the widest margin
-   (22.625rem: 20rem, its 1.5rem gap and its 1.125rem edge); the
+   (30.625rem: 28rem, its 1.5rem gap and its 1.125rem edge); the
    column gives up width for the narrowest (16.625rem, from 14rem),
    never below --column-min, under which margin.rs puts markers
    instead. Those are margin_text.rs's MIN_WIDTH_REM, MAX_WIDTH_REM,
-   GAP_REM and EDGE_REM: move them together. The shape is the same on a chapter with no
+   GAP_REM and EDGE_REM: move them together, here and in Fill's
+   rules below; frontend_markup.rs works them out from those and
+   checks the selector. The shape is the same on a chapter with no
    notes, so the text never jumps. Never in reading mode (its own
    rules), while comparing translations or with two panes open
-   (their own layouts); frontend_markup.rs checks the selector. */
+   (their own layouts). */
 @media screen {
     :root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split]) .chapter-side,
     :root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split]) .nav-hint {
@@ -3631,7 +3680,7 @@ body {
     }
 
     :root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split]) .container {
-        max-width: calc(var(--reader-column) + 3rem + 22.625rem);
+        max-width: calc(var(--reader-column) + 3rem + 30.625rem);
     }
 
     :root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split]) .reading-row {
@@ -3642,6 +3691,41 @@ body {
         flex: 1 1 var(--reader-column);
         max-width: min(var(--reader-column), calc(100% - 16.625rem));
         min-width: min(var(--column-min), 100%);
+    }
+}
+
+/* Fill (Aa's Width) where the notes sit beside the text: the text
+   takes all the room they leave, however long its lines get (the
+   text size is the reader's knob for that), and never less than
+   Normal gives it. So the margin reaches its full width first
+   (30.625rem, as above) and the text has everything past that;
+   45.75rem is Normal's --reader-column, which Fill's own (Wide's)
+   hides here. With "Always" the text gives up width for the margin
+   at its narrowest, as Normal's does there. In reading mode Normal
+   never does, so neither does Fill; a window that can't hold
+   Normal's text and the narrowest margin (63.875rem, and a scroll
+   bar) has Wide's centered column. */
+@media screen {
+    :root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split])[data-width="fill"] .container {
+        max-width: none;
+    }
+
+    :root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split])[data-width="fill"] .chapter-main {
+        max-width: max(min(45.75rem, calc(100% - 16.625rem)), calc(100% - 30.625rem));
+    }
+}
+
+@media screen and (min-width: 65rem) {
+    :root[data-reader-mode="on"][data-width="fill"]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .container {
+        max-width: none;
+    }
+
+    :root[data-reader-mode="on"][data-width="fill"]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .reading-row {
+        justify-content: flex-start;
+    }
+
+    :root[data-reader-mode="on"][data-width="fill"]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .chapter-main {
+        max-width: max(45.75rem, calc(100% - 30.625rem));
     }
 }
 

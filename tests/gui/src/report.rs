@@ -150,6 +150,7 @@ checks! {
     (78, OpenBeside,          "open-beside",            Shipped,  Never),
     (79, UpdateSkip,          "update-skip",            Updater,  Never),
     (80, GoBack,              "go-back",                Updater,  Never),
+    (81, MarginOpen,          "margin-open",            Shipped,  Never),
 }
 
 // The table is numbered 1, 2, 3… in order, with no gap: results.txt and

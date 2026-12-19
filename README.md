@@ -155,20 +155,24 @@ where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
   Classic Dark, Classic Light, Matrix, Beast Slayer and Hot Pink. Four text
   sizes (also Ctrl+= and Ctrl+-, and Ctrl+0 for Medium), which also
   enlarge the card, menus, Library, picker, search and margin notes, three
-  line spacings, three widths for the text (Narrow, Normal and Wide), a
-  layout, and a distraction-free reading mode, all under **Aa**. Printing
-  is always black on white.
+  line spacings, four widths for the text (Narrow, Normal, Wide and
+  Fill), a layout, and a distraction-free reading mode, all under
+  **Aa**. Printing is always black on white.
 - **Notes beside the text.** Your notes on the chapter sit in the margin
   to the right of the text, each beside the verse it's on, with a thin
   line beside a note on several verses; a long one folds after ten lines.
-  Click one to select its verses and open it in the card. **Notes beside
-  the text**, under **Aa**, says when: **In reading mode** (the default),
-  **Always**, or **Off**. With **Always**, the text takes reading mode's
-  single column beside the margin, keeping the bar and the sidebar, and a
-  chapter with no notes says so at the top of the margin. `M` shows or
-  hides them wherever you are. In a window too narrow for the margin, or
-  with two passages open, a ✎ after each noted verse opens its note
-  instead. The setting stays on this computer, out of backups.
+  **more** opens it in place, over the notes below it, and **less** (or
+  Esc) folds it; to edit a note, click its reference line, which opens
+  it in the card. **Notes beside the text**, under **Aa**, says when:
+  **In reading mode** (the default), **Always**, or **Off**. With
+  **Always**, the text takes reading mode's single column beside the
+  margin, keeping the bar and the sidebar, and a chapter with no notes
+  says so at the top of the margin. With the **Fill** width, the text
+  takes all the room the notes leave (where no notes sit beside it, Fill
+  is the same as Wide). `M` shows or hides them wherever you are. In a
+  window too narrow for the margin, or with two passages open, a ✎ after
+  each noted verse opens its note instead. The setting stays on this
+  computer, out of backups.
 
   ![John 3 in the KJV in reading mode, in the Chi Rho theme: no sidebar, and the bar holds only the reference button, "Exit reading mode (Esc)", KJV, Aa and search. The verses run down the middle, with ✎ marks after verses 2, 3 and 5 to 8 and small letters after verses 3 and 7 marking their footnotes. In the margin to the right, each beside its first verse, are three notes under their references: John 3:2, "He comes by night, a ruler of the Jews. By 19:39 he brings myrrh and aloes to bury Jesus."; John 3:3, "“Again” is anothen, which also means “from above” (as in v. 31). Nicodemus hears only “a second time”."; and John 3:5–8, "Water and Spirit together recall Ezekiel 36:25–27: clean water, a new heart, God's Spirit within. A teacher of Israel should have known it (v. 10).", its Ezekiel 36:25–27 underlined as a link, with a thin line beside verses 5 to 8](screenshots/margin-notes.png)
 - **Verses or Flowing.** **Layout** under **Aa** sets the verses one to a
@@ -221,8 +225,8 @@ where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
   refuse a whole file whose theme they don't know. From 2.12 on, a display
   setting the app doesn't know is skipped, with a notice naming it, and
   the rest of the file imports: 2.12 skips a 2.13 backup's Width that way,
-  2.12 and 2.13 skip a 2.14 backup's Layout, and 2.12 to 2.14 skip a 2.15
-  backup's compare translation.
+  2.12 and 2.13 skip a 2.14 backup's Layout, 2.12 to 2.14 skip a 2.15
+  backup's compare translation, and 2.12 to 2.39 skip a Width of Fill.
   **Everything (backup)** is the backup, and its file imports again; **My
   notes** makes a readable copy of your notes, which isn't imported. In
   the command palette, **Export data…** and **Export notes…** go straight
@@ -318,7 +322,7 @@ The main ones:
 | `B` | Bookmark the selected verses, or remove their bookmark |
 | `H` | Highlight the selected verses in the next color: yellow, green, blue, pink, then none. Verses in mixed colors go to yellow |
 | Shift-click | Extend the selection to a range within the chapter. Holding Shift lets the click through the selection card to a verse it covers |
-| Esc | Close search or the open panel or popover, then clear the selection, then leave reading mode |
+| Esc | Fold a note open in the margin, then close search or the open panel or popover, then clear the selection, then leave reading mode |
 | `?` | All the keyboard shortcuts |
 
 The keys that work pressed on their own (`G`, `T`, `C`, `R`, `M`, `N`,

@@ -28,7 +28,8 @@
 //! window, Psalm 119 with a note on every verse (60 to 63, `margin`);
 //! notes beside the text "Always", outside reading mode, beside a text
 //! that never moves, and S opening and closing split view (69, `beside`);
-//! the
+//! a long margin note's "more" opening it in place, over the note below it,
+//! with no card, and the Fill width (81, `margin_open`); the
 //! Library's Notes tab searched (64, `notes`) and a note's Markdown and
 //! references in the card, the Library and the margin, and Copy as
 //! Markdown (66, `notes`); an AI-flagged finding saved by gospel-getter-cli
@@ -63,6 +64,7 @@ mod instance;
 mod keys;
 mod library;
 mod margin;
+mod margin_open;
 mod notes;
 mod picker;
 mod place;
@@ -439,6 +441,7 @@ async fn shipped(
             checked!(SplitPanes, split_panes),
             checked!(SplitTabs, split_tabs),
             checked!(OpenBeside, open_beside),
+            checked!(MarginOpen, margin_open),
             checked!(SingleKeys, single_key_switch),
         ];
         if let Some(check) = config.repeat.map(Repeat::check)
@@ -599,6 +602,7 @@ async fn shipped(
                     .filter(|name| config.xvfb.is_some() || !name.starts_with("60-")),
             )
             .chain(beside::BESIDE_SHOTS)
+            .chain(margin_open::MARGIN_OPEN_SHOTS)
             .chain(notes::NOTES_SHOTS)
             // The margin's, only where there's room for it, as check 60's.
             .chain(
