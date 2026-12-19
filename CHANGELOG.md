@@ -4,6 +4,36 @@ What changed in each release of Gospel Getter, newest first. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.39.0] - 2026-12-18
+
+A neighboring chapter's heading opens it at the top, Recent places keeps
+the place you left, and a security fix.
+
+### Changed
+- Clicking the faded heading of the chapter before or after the one
+  you're reading opens that chapter at its top, as the other chapter
+  turns do. Before, it opened about as far down as you were. It still
+  isn't added to Back and Forward.
+
+### Fixed
+- Starting a second jump, or pressing Back twice, before the first
+  chapter had appeared left the place you were reading out of **Recent
+  places**. It's listed now, and a chapter only passed on the way isn't.
+
+### Security
+- A specially crafted backup file could crash the app while it was being
+  imported, and a crafted request from an AI agent could crash
+  `gospel-getter-cli` while it was serving that agent. Nothing was
+  written in either case. The library that reads these files and
+  requests is updated to fix it.
+
+Behind the scenes, the app's other building blocks are updated to their
+newest compatible versions, including fixes to the framework it runs on.
+Nothing changes for you.
+
+No verse changes. Backups keep the same format. Updating keeps your
+bookmarks, highlights, notes, findings, reading position and settings.
+
 ## [2.38.0] - 2026-12-04
 
 Tips in the welcome, the online guide and a way to report a problem from
