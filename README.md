@@ -322,7 +322,7 @@ The main ones:
 | `B` | Bookmark the selected verses, or remove their bookmark |
 | `H` | Highlight the selected verses in the next color: yellow, green, blue, pink, then none. Verses in mixed colors go to yellow |
 | Shift-click | Extend the selection to a range within the chapter. Holding Shift lets the click through the selection card to a verse it covers |
-| Esc | Fold a note open in the margin, then close search or the open panel or popover, then clear the selection, then leave reading mode |
+| Esc | Close search or the open panel or popover, then fold a note open in the margin, then clear the selection, then leave reading mode |
 | `?` | All the keyboard shortcuts |
 
 The keys that work pressed on their own (`G`, `T`, `C`, `R`, `M`, `N`,
@@ -432,11 +432,11 @@ latest version, and, on an install that updates itself, one that names the
 version before yours, so GitHub sees your IP address, as with any download.
 Nothing about your reading or your data is sent.
 
-**Coming from 2.6.0 through 2.38.0?** Each updates itself to 2.39.0: it
+**Coming from 2.6.0 through 2.39.0?** Each updates itself to 2.40.0: it
 offers the update when it starts (or from **Check now**, in **About
 Gospel Getter** from the ☰ menu in 2.7.0 and later, or in the Updates
 section of Settings in 2.6.0), if it's one of the installs above that
-update themselves. The 2.19.0 pre-release updates itself to 2.39.0 the
+update themselves. The 2.19.0 pre-release updates itself to 2.40.0 the
 same way.
 
 **Coming from 2.33.0 on Windows?** 2.33.0 couldn't start on a Windows PC
@@ -446,7 +446,7 @@ current release by hand once, from the
 over 2.33.0. Your data is as it was.
 
 **Coming from 2.5.0 or older?** Those versions can't update themselves.
-Install 2.39.0 by hand once, from the
+Install 2.40.0 by hand once, from the
 [latest release](https://github.com/tossbaws/gospel-getter/releases/latest),
 over your current version; updates after that can come from inside the app.
 Upgrading keeps your data.
