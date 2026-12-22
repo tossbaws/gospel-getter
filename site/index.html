@@ -57,6 +57,11 @@
             <div class="pane pane-black hero-name">
                 <h1 id="hero-title"><span class="line"><span>Read Scripture</span></span> <span class="line"><span>without the noise.</span></span></h1>
                 <p class="statement">A free Bible reader for Windows and Linux. The KJV, BSB and WEB are built in, so it works offline, with no account.</p>
+                <ul class="hero-uses" aria-label="What it’s good for">
+                    <li><strong>Sermon prep.</strong> Compare two translations, then copy a passage with its reference.</li>
+                    <li><strong>Personal study.</strong> Follow the cross-references, and highlight what you find.</li>
+                    <li><strong>Your own commentary.</strong> Write notes verse by verse, then print them together.</li>
+                </ul>
                 <div class="hero-actions">
                     <a class="button" href="#download-windows">Download for Windows</a>
                     <a class="link" href="#download-linux">Download for Linux</a>
@@ -249,10 +254,28 @@
                 <ul class="computer-list">
                     <li><strong>Windows and Linux.</strong> Installers for 64-bit Windows, and an AppImage or <code>.deb</code> for Linux.</li>
                     <li><strong>Works offline.</strong> The King James Version, the Berean Standard Bible and the World English Bible are built in, along with the cross-references and search.</li>
-                    <li><strong>Your reading stays on your computer.</strong> Bookmarks, highlights, notes and settings live in the app’s own data folder. The app only goes online to check for a new version, which you can turn off, and to download one you’ve chosen to install.</li>
+                    <li><strong>Everything in one folder.</strong> Bookmarks, highlights, notes and settings live in the app’s own data folder on your computer. <a href="#privacy">What the app sends, and when</a>.</li>
                     <li><strong>Updates ask first.</strong> Nothing is downloaded or installed until you choose <strong>Update and restart</strong> (or, going back to the version before, <strong>Go back</strong>).</li>
                     <li><strong>Move to a new computer.</strong> Export your bookmarks, highlights, notes and settings to a file, and see what it contains before you import it.</li>
                     <li><strong>Free and open source.</strong> <a href="https://github.com/tossbaws/gospel-getter">The code is on GitHub</a> under the MIT license.</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- Privacy. Each claim is the app's own behaviour: updater.rs (the one
+             connection it makes), problem_report.rs, and the README's "Privacy"
+             under "Use with AI agents". Change them together. -->
+        <section class="board privacy" id="privacy" aria-labelledby="privacy-title">
+            <div class="pane pane-emerald-deep computer-pane">
+                <div class="computer-head">
+                    <h2 id="privacy-title">What you read is your own business</h2>
+                    <p>We can’t see what you read, search for or write. It stays on your computer unless you share it, and the app has no analytics.</p>
+                </div>
+                <ul class="computer-list">
+                    <li><strong>When it goes online.</strong> As it starts, the app asks GitHub whether there’s a new version. GitHub sees your IP address, as with any download, but nothing about your reading is sent. That’s the only connection the app makes by itself, and you can turn it off in <strong class="in-text">About Gospel Getter</strong>.</li>
+                    <li><strong>If you connect an AI agent.</strong> Nothing is connected until you set it up. What the agent then reads, your notes included, goes to its AI service. <a href="#ai-agents">More about AI agents</a>.</li>
+                    <li><strong>If you report a problem.</strong> The app opens a new message in your own mail program, with its version and Windows or Linux in the subject. It attaches nothing. You write the rest and choose whether to send it.</li>
+                    <li><strong>This website.</strong> It has no analytics, cookies or scripts. Tips are handled by Stripe or Ko-fi, under their own privacy policies. <a href="https://chirhocode.com/privacy/">Chi Rho Code’s privacy page</a> covers the website’s hosting and any email you send us.</li>
                 </ul>
             </div>
         </section>
@@ -425,6 +448,7 @@
                 <li><a href="https://github.com/tossbaws/gospel-getter/blob/main/CHANGELOG.md">Changelog</a></li>
                 <li><a href="https://github.com/tossbaws/gospel-getter/issues/new/choose">Report a problem</a></li>
                 <li><a href="#support">Support</a></li>
+                <li><a href="#privacy">Privacy</a></li>
             </ul>
             <div class="foot-credit">
                 <p>Gospel Getter is made by Chi Rho Code LLC and released under the MIT license.</p>

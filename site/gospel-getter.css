@@ -96,6 +96,21 @@
     color: var(--ink-soft);
 }
 
+.hero-uses {
+    margin-top: 1.75rem;
+    padding: 0 !important;
+    max-width: 48ch;
+    list-style: none;
+}
+
+.hero-uses li + li {
+    margin-top: 0.6rem;
+}
+
+.hero-uses strong {
+    color: var(--gold);
+}
+
 .hero-actions {
     display: flex;
     flex-wrap: wrap;
@@ -778,6 +793,15 @@
     font-size: 1.25rem;
     font-weight: 600;
     color: var(--gold-glow);
+}
+
+/* A control's name inside a sentence, not an item's heading. */
+.computer-list .in-text {
+    display: inline;
+    margin: 0;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
 }
 
 .computer-list code {
