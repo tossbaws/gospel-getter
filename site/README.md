@@ -240,7 +240,7 @@ this repository's own `pages.yml`, as before.
 - The old address, `gospelgetter.chirhocode.com`, is held by
   `tossbaws/gospelgetter-redirect`, whose redirect pages send `guide.html`
   to `/gospel-getter/guide.html` and everything else to `/gospel-getter/`.
-  Installed copies up to 2.38.0 open the old guide address.
+  Installed copies up to 2.40.0 open the old guide address.
 - `og:url` and `og:image` in `index.html` are the only absolute URLs to this
   site, because Open Graph needs full URLs. They start with
   `https://chirhocode.com/gospel-getter/`.
