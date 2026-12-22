@@ -85,9 +85,10 @@ test(`every version number the site shows is ${VERSION}`, () => {
 
 test('internal links and files are relative, and exist', () => {
     for (const page of pages) {
-        const refs = [...page.document.querySelectorAll('[href], [src], [srcset]')].flatMap((el) => [
+        const refs = [...page.document.querySelectorAll('[href], [src], [srcset], [poster]')].flatMap((el) => [
             el.getAttribute('href'),
             el.getAttribute('src'),
+            el.getAttribute('poster'),
             ...(el.getAttribute('srcset') || '').split(',').map((s) => s.trim().split(/\s+/)[0]),
         ]).filter(Boolean);
         for (const ref of refs) {
@@ -115,6 +116,30 @@ test('images have alt text and dimensions', () => {
             assert.ok(img.getAttribute('width') && img.getAttribute('height'), `${page.name}: ${src} has no width/height`);
         }
     }
+});
+
+// Moving pictures beside text have to be stoppable (WCAG 2.2.2, Pause, Stop,
+// Hide), and without a script only the browser's own video controls do that.
+test('videos wait for the reader, can be paused, and are described', () => {
+    for (const page of pages) {
+        for (const video of page.document.querySelectorAll('video')) {
+            const src = video.getAttribute('src');
+            assert.ok(video.hasAttribute('controls'), `${page.name}: ${src} can't be paused: it has no controls`);
+            for (const attribute of ['autoplay', 'loop']) {
+                assert.ok(!video.hasAttribute(attribute), `${page.name}: ${src} has ${attribute}`);
+            }
+            // index.html says why not "none".
+            assert.equal(video.getAttribute('preload'), 'metadata', `${page.name}: ${src} should have preload="metadata"`);
+            assert.ok(video.getAttribute('poster'), `${page.name}: ${src} has no poster`);
+            assert.ok(video.getAttribute('width') && video.getAttribute('height'), `${page.name}: ${src} has no width/height`);
+            assert.ok(video.getAttribute('aria-label'), `${page.name}: ${src} has no label`);
+            const description = page.document.getElementById(video.getAttribute('aria-describedby'));
+            assert.ok(description?.textContent.trim(), `${page.name}: ${src} has no description`);
+        }
+    }
+    // An animated image can't be paused at all, so none is used.
+    const animated = readdirSync(new URL('assets/', site)).filter((name) => /\.(avif|gif|apng)$/.test(name));
+    assert.deepEqual(animated, [], 'use a <video> with controls instead of an animated image');
 });
 
 test('the Chi Rho Code LLC mark is the favicon and the header icon, and only there and in About', () => {

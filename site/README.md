@@ -114,6 +114,28 @@ same rule.
   You'll need PyGObject with WebKit2 4.1, a display (no window is shown)
   and ImageMagick 7 with WebP support. Check the alt text in `index.html`
   still describes each image after recapturing.
+- The walkthrough clip (`walkthrough.mp4`, about 25 seconds, no sound) is
+  the real app recorded the same way, in real time, by
+  `tools/site/capture_walkthrough.py`. In a 1024×680 window in Chi Rho, it
+  selects John 3:16 in the KJV, highlights it yellow, types and saves a
+  note, then compares the KJV with the WEB, all through the page's own
+  controls. There's no pointer: each control gets the app's own focus ring
+  just before it's used. Each step's caption is in a strip above the app's
+  window, not on it, clear of the browser's video controls.
+  `walkthrough-poster.webp` is the clip's last frame, shown until the
+  reader presses play. The clip never starts by itself or loops: moving
+  pictures beside text have to be stoppable (WCAG 2.2.2), and
+  `site.test.mjs` fails if a video on the site autoplays or has no
+  controls.
+
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 python3 tools/site/capture_walkthrough.py   # both files, in place
+  ```
+
+  It needs the two builds above, plus ffmpeg with libx264 and Pillow.
+  Keep the clip to about 2–3 MB: every version stays in this public
+  repository's history, so re-record it only for a visible change. Check
+  its description in `index.html` still matches after re-recording.
 
 ## Brand: Chi Rho Code LLC
 
