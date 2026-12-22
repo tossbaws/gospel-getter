@@ -80,6 +80,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut { id: "reader-mode", group: "Text & display", keys: &[&["R"]], aria: "R", does: "Reading mode, on or off", handles: &["r", "R"] },
     Shortcut { id: "reader-exit", group: "Text & display", keys: &[&["Esc"]], aria: "Escape", does: "Leave reading mode", handles: &["Escape"] },
     Shortcut { id: "notes-beside", group: "Text & display", keys: &[&["M"]], aria: "M", does: "Notes beside the text, on or off where you are", handles: &["m", "M"] },
+    Shortcut { id: "fold-note", group: "Text & display", keys: &[&["Esc"]], aria: "Escape", does: "Fold a note open beside the text", handles: &["Escape"] },
     Shortcut { id: "back", group: "History", keys: &[&["Alt", "←"]], aria: "Alt+ArrowLeft", does: "Back to the passage you jumped from", handles: &["ArrowLeft"] },
     Shortcut { id: "forward", group: "History", keys: &[&["Alt", "→"]], aria: "Alt+ArrowRight", does: "Forward again", handles: &["ArrowRight"] },
 ];

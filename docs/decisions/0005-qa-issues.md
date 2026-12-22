@@ -1,6 +1,6 @@
 # 0005. Each release gets one QA issue
 
-- **Status:** accepted, 2026-11-19 (D22)
+- **Status:** replaced by [0010](0010-two-hand-checks.md), 2026-12-22 (accepted 2026-11-19, D22)
 
 ## Decision
 

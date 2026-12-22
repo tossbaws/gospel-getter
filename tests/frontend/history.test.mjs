@@ -5,7 +5,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backend, closeBridge, openApp, pickerChapter, waitFor, where, withApp } from './harness.mjs';
+import { backend, closeBridge, el, openApp, pickerChapter, settle, waitFor, where, withApp } from './harness.mjs';
 
 after(closeBridge);
 
@@ -386,6 +386,104 @@ test('a Forward that fails changes nothing either, and Try again takes the step'
         await forward(app);
         await forward(app);
         assert.equal(app.heading(), 'Romans 8');
+    }));
+
+// GG-W02: a jump or a step that takes over from one still on its way
+// keeps the place the reader left (nothing is on screen to leave
+// meanwhile), and the one taken over from never lands: Recent places gains
+// the place left and the place landed on, never a place passed on the way.
+
+// Recent places, newest first, as the ▾ menu lists them.
+function recentRows(app) {
+    const toggle = el(app, 'recent-places-toggle');
+    const menu = el(app, 'recent-places-menu');
+    app.click(toggle);
+    assert.ok(!menu.hidden, 'Recent places is open');
+    const rows = [...menu.querySelectorAll('.recent-item')].map((r) => r.textContent);
+    app.click(toggle);
+    assert.ok(menu.hidden, 'Recent places is closed');
+    return rows;
+}
+
+// Starts a navigation (`start`) whose reading's answer is held, once its
+// `get_reading` has been sent: the function returned lets the answer go and
+// waits until it's been put to use (or dropped).
+async function heldReading(app, start, what) {
+    const release = app.holdAnswer('get_reading');
+    const before = app.calls.length;
+    start();
+    await app.until(() => app.calls.slice(before).some((c) => c.cmd === 'get_reading'), what);
+    const call = app.calls.slice(before).find((c) => c.cmd === 'get_reading');
+    return async () => {
+        release();
+        await app.until(() => call.done, `${what}, answered`);
+        await settle();
+    };
+}
+
+for (const first of ['the first', 'the second']) {
+    test(`a jump that takes over from one on its way keeps the place left, and the first never lands (${first} answered first)`, () =>
+        withApp({ book: 'Genesis', chapter: 1, translation: 'kjv' }, async (app) => {
+            const scroll = fakeScroll(app);
+            await waitFor(app, () => app.click(pickerChapter(app, 'John', 3)));
+            await waitFor(app, () => app.key('ArrowRight'));
+            assert.equal(app.heading(), 'John 4');
+            scroll.set(640);
+            assert.deepEqual(recentRows(app), ['John 3 · KJV', 'Genesis 1 · KJV'], 'John 4, turned to, isn’t listed yet');
+            const since = app.calls.length;
+            const a = await heldReading(app, () => app.click(pickerChapter(app, 'Psalms', 23)), 'Psalm 23’s reading');
+            const b = await heldReading(app, () => app.click(pickerChapter(app, 'Romans', 8)), 'Romans 8’s reading');
+            if (first === 'the first') {
+                await a();
+                assert.equal(app.heading(), 'John 4', 'the jump taken over from never lands');
+                await b();
+            } else {
+                await b();
+                await a();
+            }
+            await app.idle(since);
+            assert.equal(app.heading(), 'Romans 8');
+            assert.deepEqual(recentRows(app), ['Romans 8 · KJVyou are here', 'John 4 · KJV', 'John 3 · KJV', 'Genesis 1 · KJV']);
+            await back(app);
+            assert.deepEqual(where(app), ['John 4', []]);
+            assert.equal(scroll.get(), 640, 'scrolled as it was left');
+        }));
+}
+
+test('a second Back before the first is read goes back two and keeps the place left; the place passed isn’t recorded', () =>
+    withApp({ book: 'John', chapter: 3, translation: 'kjv' }, async (app) => {
+        await waitFor(app, () => app.click(pickerChapter(app, 'Psalms', 23)));
+        await waitFor(app, () => app.click(pickerChapter(app, 'Romans', 8)));
+        await waitFor(app, () => app.click(pickerChapter(app, 'Genesis', 1)));
+        await waitFor(app, () => app.key('ArrowRight'));
+        assert.equal(app.heading(), 'Genesis 2');
+        assert.deepEqual(recentRows(app), ['Genesis 1 · KJV', 'Romans 8 · KJV', 'Psalms 23 · KJV', 'John 3 · KJV']);
+        const since = app.calls.length;
+        const first = await heldReading(app, () => app.key('ArrowLeft', { altKey: true }), 'the first Back’s reading');
+        const second = await heldReading(app, () => app.key('ArrowLeft', { altKey: true }), 'the second Back’s reading');
+        await first();
+        assert.equal(app.heading(), 'Genesis 2', 'the first Back never lands');
+        await second();
+        await app.idle(since);
+        assert.deepEqual(where(app), ['Psalms 23', []]);
+        assert.deepEqual(recentRows(app), ['Psalms 23 · KJVyou are here', 'Genesis 2 · KJV', 'Genesis 1 · KJV', 'Romans 8 · KJV', 'John 3 · KJV']);
+    }));
+
+// A chapter turn isn't a history navigation: one that overtakes a jump's
+// reading lets the jump settle, so the next jump still has a place to leave.
+test('a chapter turn that overtakes a jump on its way lets it settle: the next jump records the place left', () =>
+    withApp({ book: 'John', chapter: 3, translation: 'kjv' }, async (app) => {
+        const since = app.calls.length;
+        const jumped = await heldReading(app, () => app.click(pickerChapter(app, 'Psalms', 23)), 'Psalm 23’s reading');
+        await waitFor(app, () => app.key('ArrowRight'));
+        assert.equal(app.heading(), 'John 4');
+        await jumped();
+        await app.idle(since);
+        assert.equal(app.heading(), 'John 4', 'the turn, newer, stays');
+        await waitFor(app, () => app.click(pickerChapter(app, 'Romans', 8)));
+        assert.deepEqual(recentRows(app), ['Romans 8 · KJVyou are here', 'John 4 · KJV']);
+        await back(app);
+        assert.deepEqual(where(app), ['John 4', []]);
     }));
 
 // C2-01: a mouse's back and forward buttons wait while a dialog is open,

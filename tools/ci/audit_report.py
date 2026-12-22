@@ -31,13 +31,14 @@ import re
 import sys
 from pathlib import Path
 
-# (lock file's directory, its report's file name, the step that audits
-# it), in audit.yml's order. The file names are the ones its audit steps
-# write; move both together.
+# (lock file, its report's file name, the step that audits it), in
+# audit.yml's order. The file names are the ones its audit steps write;
+# move both together.
 LOCKS = [
-    ("src-tauri", "src-tauri.json", "app"),
-    ("ui-leptos", "ui-leptos.json", "ui"),
-    ("tests/gui", "tests-gui.json", "gui"),
+    ("src-tauri/Cargo.lock", "src-tauri.json", "app"),
+    ("ui-leptos/Cargo.lock", "ui-leptos.json", "ui"),
+    ("tests/gui/Cargo.lock", "tests-gui.json", "gui"),
+    ("tests/frontend/package-lock.json", "tests-frontend.json", "npm"),
 ]
 
 # The cargo-audit job's step ids, as its outcome step writes them to
@@ -49,11 +50,14 @@ STEPS = {
     "app": "Audit the app (src-tauri)",
     "ui": "Audit the Leptos UI (ui-leptos)",
     "gui": "Audit the GUI checks (tests/gui)",
+    "npm": "Audit the frontend tests (tests/frontend)",
 }
 
 TITLE_LIMIT = 120
 CELL_LIMIT = 200
 ADVISORY_ID = re.compile(r"RUSTSEC-\d{4}-\d{4}")
+# An npm advisory's page, which `npm audit` gives instead of an ID.
+GITHUB_ADVISORY = re.compile(r"https://github\.com/advisories/(GHSA(?:-[0-9a-z]{4}){3})")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 CLOSING_LINE = "This issue closes by itself when the audit on main is green again."
 
@@ -93,7 +97,8 @@ def plain(text):
 
 def load(path):
     """A lock file's report, or None when there's none to read: missing,
-    empty or not cargo-audit's JSON (the audit didn't run on it)."""
+    empty or not an audit's JSON (the audit didn't run on it; when npm
+    can't, it writes an error in place of its vulnerabilities)."""
     try:
         report = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -106,6 +111,8 @@ def load(path):
 def findings(report):
     """A report's findings, a dict each: id, kind, crate, version, patched,
     title. Vulnerabilities first, then the warnings by kind."""
+    if "auditReportVersion" in report:
+        return npm_findings(report)
     rows = []
     for item in (report.get("vulnerabilities") or {}).get("list") or []:
         rows.append(finding(item, "vulnerability"))
@@ -115,6 +122,31 @@ def findings(report):
         for item in warnings.get(kind) or []:
             shown = item.get("kind") or kind
             rows.append(finding(item, shown if shown in WARNING_KINDS else "other warning"))
+    return rows
+
+
+def npm_findings(report):
+    """`npm audit`'s findings: each advisory under the package it's about.
+    A package listed only because it depends on one of those (its `via`
+    names packages, not advisories) adds nothing. The report gives the
+    versions affected, not the one in the lock file, and no patched
+    version, only whether `npm audit fix` can clear it."""
+    rows = []
+    for name, item in (report.get("vulnerabilities") or {}).items():
+        for advisory in item.get("via") or []:
+            if not isinstance(advisory, dict):
+                continue
+            url = GITHUB_ADVISORY.fullmatch(str(advisory.get("url") or ""))
+            rows.append(
+                {
+                    "id": url.group(1) if url else str(advisory.get("source") or ""),
+                    "kind": "vulnerability",
+                    "crate": advisory.get("name") or name,
+                    "version": f"affected: {advisory.get('range') or 'not given'}",
+                    "patched": "npm audit fix" if item.get("fixAvailable") else "",
+                    "title": advisory.get("title") or "",
+                }
+            )
     return rows
 
 
@@ -142,12 +174,14 @@ def finding(item, kind):
 def advisory_link(advisory_id):
     if ADVISORY_ID.fullmatch(advisory_id):
         return f"[{advisory_id}](https://rustsec.org/advisories/{advisory_id})"
+    if GITHUB_ADVISORY.fullmatch(f"https://github.com/advisories/{advisory_id}"):
+        return f"[{advisory_id}](https://github.com/advisories/{advisory_id})"
     return cell(advisory_id) if advisory_id else "—"
 
 
 def table(rows):
     lines = [
-        "| Advisory | Kind | Crate | In the lock | Patched | Title |",
+        "| Advisory | Kind | Package | In the lock | Patched | Title |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for row in rows:
@@ -223,7 +257,7 @@ def report(ref, result, commit, run_url, reports, outcomes):
     title is None unless the decision is open-or-comment, the body None
     when it's nothing.
 
-    reports: {lock directory: its parsed report, or None}.
+    reports: {lock file: its parsed report, or None}.
     outcomes: the cargo-audit job's [(step id, outcome)]."""
     if ref != "refs/heads/main" or result not in ("success", "failure", "cancelled"):
         return "nothing", None, None
@@ -237,7 +271,7 @@ def report(ref, result, commit, run_url, reports, outcomes):
     missing = []
     sections = []
     for lock, _, step in LOCKS:
-        sections += [f"### {lock}/Cargo.lock", ""]
+        sections += [f"### {lock}", ""]
         lock_report = reports.get(lock)
         if lock_report is None:
             missing.append(lock)

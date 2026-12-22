@@ -1,6 +1,7 @@
-# A weekly `cargo audit` of each lock file, src-tauri/ (the app),
+# A weekly `cargo audit` of each Cargo.lock, src-tauri/ (the app),
 # ui-leptos/ (its WebAssembly UI) and tests/gui/ (the GUI checks), against
-# the RustSec advisory database. It's kept out of the per-PR CI on purpose: a new
+# the RustSec advisory database, and `npm audit` of tests/frontend/ (the
+# jsdom tests; nothing of it ships). It's kept out of the per-PR CI on purpose: a new
 # advisory is news about a dependency, not about the change in a PR, so it
 # shouldn't block one. Run it by hand from the Actions tab at any time.
 #
@@ -41,7 +42,7 @@ jobs:
       # which reads the lock files.
       - name: Install Rust
         id: rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: stable
 
@@ -128,11 +129,12 @@ jobs:
             RUSTSEC-2026-0371
             RUSTSEC-2026-0372
             # chrono is unmaintained (no known vulnerability, no patched
-            # release). Besides the app's own timestamps, it comes with
-            # rmcp 3.9, the CLI's MCP SDK, which depends on it and turns it
-            # on in schemars 1 (its chrono04 feature), so dropping the app's
-            # use wouldn't remove it. Revisit when rmcp and schemars move off
-            # chrono.
+            # release). Only the app and core compile it, for timestamps
+            # and the notes export's dates, but dropping it there wouldn't
+            # clear this: Cargo.lock would still list it, as an optional
+            # dependency of serde_with (through tauri-utils) that nothing
+            # turns on, and cargo-audit reads the lock file. Revisit when
+            # serde_with drops it, or at once if chrono gets a vulnerability.
             RUSTSEC-2026-0543
           )
           args=()
@@ -144,7 +146,7 @@ jobs:
           exit "$status"
 
       # Each lock file is audited even if one before it went red, so a run
-      # reports all three.
+      # reports all four.
       - name: Audit the Leptos UI (ui-leptos)
         id: ui
         if: ${{ !cancelled() }}
@@ -179,6 +181,20 @@ jobs:
           cargo audit --deny warnings --no-fetch --json >"$RUNNER_TEMP/audit-report/tests-gui.json" || true
           exit "$status"
 
+      # From the lock file alone, installing nothing, with the runner's own
+      # npm. An advisory of any severity turns it red; `npm audit fix` in
+      # tests/frontend usually clears one.
+      - name: Audit the frontend tests (tests/frontend)
+        id: npm
+        if: ${{ !cancelled() }}
+        working-directory: tests/frontend
+        run: |
+          status=0
+          npm audit --package-lock-only || status=$?
+          mkdir -p "$RUNNER_TEMP/audit-report"
+          npm audit --package-lock-only --json >"$RUNNER_TEMP/audit-report/tests-frontend.json" || true
+          exit "$status"
+
       # What the report job needs to say which step failed when there's
       # no report to read. The ids are tools/ci/audit_report.py's STEPS;
       # move both together. Neither this nor the upload may change the
@@ -193,10 +209,11 @@ jobs:
           APP: ${{ steps.app.outcome }}
           UI: ${{ steps.ui.outcome }}
           GUI: ${{ steps.gui.outcome }}
+          NPM: ${{ steps.npm.outcome }}
         run: |
           mkdir -p "$RUNNER_TEMP/audit-report"
           printf '%s\n' "checkout $CHECKOUT" "rust $RUST" "install $INSTALL" \
-            "app $APP" "ui $UI" "gui $GUI" >"$RUNNER_TEMP/audit-report/outcomes.txt"
+            "app $APP" "ui $UI" "gui $GUI" "npm $NPM" >"$RUNNER_TEMP/audit-report/outcomes.txt"
 
       - name: Upload the reports
         if: ${{ !cancelled() }}

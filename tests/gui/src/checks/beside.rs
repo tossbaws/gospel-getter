@@ -146,11 +146,11 @@ const PANES_JS: &str = "const html = document.documentElement;
              shown: window.gospelGetterMargin ? window.gospelGetterMargin.shown() : null,
              focus: document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : null };";
 
-/// What check 69 leaves to undo: its notes, the window it found, and what
-/// else it found.
+/// What checks 69 and 81 leave to undo: their notes, the window they found,
+/// and what else they found.
 #[derive(Debug, Default)]
-struct Left {
-    notes: Vec<i64>,
+pub(super) struct Left {
+    pub(super) notes: Vec<i64>,
     window: Option<(i64, i64, u32, u32)>,
     found: Option<Value>,
 }
@@ -168,7 +168,15 @@ impl Run<'_> {
         }
     }
 
-    async fn notes_beside_checked(&mut self, left: &mut Left) -> Result<String> {
+    /// One pane at John 3 in the KJV, out of reading mode and Compare, with
+    /// `john_notes` (a first verse, a last one and the words, each) added, in
+    /// a window [`BESIDE_WIDTH`] px wide (or what the screen holds), noting
+    /// in `left` what it found and added: the notes as [id, start, end].
+    pub(super) async fn beside_set_up(
+        &mut self,
+        left: &mut Left,
+        john_notes: &[(u32, u32, &str)],
+    ) -> Result<Vec<Value>> {
         let mut found = self.look().await?;
         found["page"] = self
             .ui
@@ -192,16 +200,16 @@ impl Run<'_> {
             self.close_translations().await?;
         }
         self.go_to("John 3", "John 3").await?;
-        let notes: Vec<(u32, u32, u32, u32, String)> = JOHN_NOTES
+        let notes: Vec<(u32, u32, u32, u32, String)> = john_notes
             .iter()
             .map(|&(start, end, body)| (43, 3, start, end, body.to_owned()))
             .collect();
         let ids = self.add_notes(&notes).await?;
         left.notes.extend(&ids);
-        ensure!(ids.len() == JOHN_NOTES.len(), "added {} notes", ids.len());
+        ensure!(ids.len() == john_notes.len(), "added {} notes", ids.len());
         let added: Vec<Value> = ids
             .iter()
-            .zip(JOHN_NOTES)
+            .zip(john_notes)
             .map(|(id, (start, end, _))| json!([id, start, end]))
             .collect();
         // The window M1 was measured in; a screen that can't hold it keeps
@@ -214,6 +222,12 @@ impl Run<'_> {
         let _ = self.window_width(BESIDE_WIDTH).await;
         // Read again, with the notes.
         self.go_to("John 3", "John 3").await?;
+        Ok(added)
+    }
+
+    async fn notes_beside_checked(&mut self, left: &mut Left) -> Result<String> {
+        let added = self.beside_set_up(left, &JOHN_NOTES).await?;
+        let ids: Vec<i64> = left.notes.clone();
         self.open_aa().await?;
         self.aa_choose("layout-choices", "layout", "verses").await?;
         self.aa_choose("theme-choices", "theme", "chi-rho").await?;
@@ -420,7 +434,7 @@ impl Run<'_> {
     }
 
     /// Two frames on: a placing already asked for has run.
-    async fn two_frames(&self) -> Result<()> {
+    pub(super) async fn two_frames(&self) -> Result<()> {
         self.ui
             .js(
                 "const s = window.__guiCheckFrames = { done: false };
@@ -527,10 +541,10 @@ impl Run<'_> {
         ))
     }
 
-    /// Puts things back as check 69 found them: none of its notes, one
+    /// Puts things back as `left` has them: none of the check's notes, one
     /// pane, the look, notes beside the text, Compare, reading mode and the
     /// window.
-    async fn beside_clean_up(&mut self, left: &Left) -> Result<()> {
+    pub(super) async fn beside_clean_up(&mut self, left: &Left) -> Result<()> {
         let ui = &self.ui;
         ui.js(
             "if (document.documentElement.dataset.readerMode === 'on') document.getElementById('reader-exit').click();

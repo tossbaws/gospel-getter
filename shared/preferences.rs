@@ -79,11 +79,13 @@ choices! {
 }
 
 choices! {
-    /// The reading column's width (Aa's Width row).
+    /// The reading column's width (Aa's Width row). Fill gives the text all
+    /// the room the notes beside it leave, and is Wide where none are.
     Width {
         Narrow = "narrow", "Narrow";
         Normal = "normal", "Normal";
         Wide = "wide", "Wide";
+        Fill = "fill", "Fill";
     }
 }
 

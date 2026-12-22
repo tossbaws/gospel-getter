@@ -4,6 +4,66 @@ What changed in each release of Gospel Getter, newest first. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.40.0] - 2026-12-19
+
+A **Fill** width that uses the whole window when your notes sit beside
+the text, wider notes, and long notes that open where they are.
+
+### Added
+- **Fill** in **Aa** → **Width**. Where your notes sit beside the text
+  (with **Notes beside the text** on **Always**, or in reading mode), the
+  text spreads across all the room the notes leave, and the text size
+  sets how long its lines are. Elsewhere, Fill is the same as **Wide**.
+  The command palette has **Width: Fill** too.
+
+### Changed
+- Notes beside the text can be up to about 40% wider than before, in a
+  window with room for it. Narrow, Normal and Wide keep the text as wide
+  as it was.
+- **more** on a long note in the margin opens the note where it is, over
+  the notes below it, and becomes **less**. Clicking the note's words does
+  the same. Before, either one selected the note's verses and opened the
+  card. **less**, Esc or opening another note folds it again.
+- To edit a note from the margin, click its reference line, which opens it
+  in the card as before. A ✎ now shows on the line when you point at it or
+  reach it with the keyboard. Clicking the words of a short note no longer
+  does anything.
+
+No verse changes. Backups keep the same format; versions 2.12.0 to 2.39.0
+skip a backup's Width if it's Fill, with a notice naming it, and import
+the rest. Updating keeps your bookmarks, highlights, notes, findings,
+reading position and settings.
+
+## [2.39.0] - 2026-12-18
+
+A neighboring chapter's heading opens it at the top, Recent places keeps
+the place you left, and a security fix.
+
+### Changed
+- Clicking the faded heading of the chapter before or after the one
+  you're reading opens that chapter at its top, as the other chapter
+  turns do. Before, it opened about as far down as you were. It still
+  isn't added to Back and Forward.
+
+### Fixed
+- Starting a second jump, or pressing Back twice, before the first
+  chapter had appeared left the place you were reading out of **Recent
+  places**. It's listed now, and a chapter only passed on the way isn't.
+
+### Security
+- A specially crafted backup file could crash the app while it was being
+  imported, and a crafted request from an AI agent could crash
+  `gospel-getter-cli` while it was serving that agent. Nothing was
+  written in either case. The library that reads these files and
+  requests is updated to fix it.
+
+Behind the scenes, the app's other building blocks are updated to their
+newest compatible versions, including fixes to the framework it runs on.
+Nothing changes for you.
+
+No verse changes. Backups keep the same format. Updating keeps your
+bookmarks, highlights, notes, findings, reading position and settings.
+
 ## [2.38.0] - 2026-12-04
 
 Tips in the welcome, the online guide and a way to report a problem from

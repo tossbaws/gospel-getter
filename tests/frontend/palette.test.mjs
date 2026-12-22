@@ -147,7 +147,7 @@ test('">" lists commands only, without searching', () =>
         await type(app, '> theme ma');
         assert.deepEqual(commandLabels(app), ['Theme: Matrix']);
         await type(app, '>');
-        assert.equal(commandLabels(app).length, 50);
+        assert.equal(commandLabels(app).length, 51);
         assert.equal(commandLabels(app)[0], 'Compare on');
         assert.equal(commandLabels(app).at(-1), 'Keyboard shortcuts');
         await type(app, '>nothing like this');
@@ -251,6 +251,10 @@ test('Enter runs a command through its own control, and the box closes', () =>
         await enter(app);
         assert.equal(spy.count, 1);
         assert.equal(byId('width-select').value, 'wide');
+        await type(app, 'width fill');
+        await enter(app);
+        assert.equal(byId('width-select').value, 'fill');
+        assert.equal(root.dataset.width, 'fill');
         spy = spyClicks(app.document.querySelector('#layout-choices [data-value="flowing"]'));
         await type(app, 'layout flow');
         await enter(app);

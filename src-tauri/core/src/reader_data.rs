@@ -248,7 +248,8 @@ pub struct Preferences {
     pub line_spacing: Option<LineSpacing>,
     /// The reading column's width. Added in 2.13; older versions skip it
     /// (2.12) or refuse the file (2.11 and older, which also refuse 2.12's
-    /// themes).
+    /// themes). `fill` was added in 2.40: 2.12 to 2.39 skip it, with their
+    /// notice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<Width>,
     /// Verses one to a line, or flowing as prose. Added in 2.14; 2.12 and
@@ -1162,7 +1163,7 @@ mod tests {
             values(LineSpacing::CHOICES)
         );
         assert_eq!(
-            names(&[Width::Narrow, Width::Normal, Width::Wide]),
+            names(&[Width::Narrow, Width::Normal, Width::Wide, Width::Fill]),
             values(Width::CHOICES)
         );
         assert_eq!(
@@ -1538,6 +1539,34 @@ mod tests {
         names.sort_unstable();
         expected.sort_unstable();
         assert_eq!(names, expected);
+    }
+
+    /// Every Width comes back from a file as it went in, Fill (2.40) too,
+    /// and one this version doesn't know is skipped and named.
+    #[test]
+    fn every_width_comes_back_from_a_file() {
+        let with_width = |width: &Value| {
+            let file = format!(
+                r#"{{"format": "gospel-getter-reader-data", "format_version": 3,
+                     "exported_at": "x", "app_version": "2.40.0", "reading_position": null,
+                     "bookmarks": [], "highlights": [], "notes": [],
+                     "preferences": {{"width": {width}}}}}"#
+            );
+            parse(file.as_bytes()).unwrap_or_else(|e| panic!("{width}: {e}"))
+        };
+        for width in [Width::Narrow, Width::Normal, Width::Wide, Width::Fill] {
+            let written = serde_json::to_value(width).unwrap();
+            let data = with_width(&written);
+            assert_eq!(data.preferences.width, Some(width));
+            assert!(data.skipped_preferences.is_empty(), "{written}");
+        }
+        assert_eq!(serde_json::to_value(Width::Fill).unwrap(), "fill");
+        let unknown = with_width(&Value::from("fuller"));
+        assert_eq!(unknown.preferences.width, None);
+        assert_eq!(
+            unknown.skipped_preferences,
+            ["width \u{201c}fuller\u{201d}"]
+        );
     }
 
     /// The themes added after 2.11 import, and the older ones still do.

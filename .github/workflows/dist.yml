@@ -245,7 +245,7 @@ jobs:
         uses: ./.github/actions/committed-bytes
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           # The page's Rust pieces (ui-leptos/) compile to WebAssembly.
@@ -501,7 +501,7 @@ jobs:
       # As the linux job installs it, wasm target and all, or this misses
       # that job's cache (see the cache step below).
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           # The page's Rust pieces (ui-leptos/) compile to WebAssembly.
@@ -580,7 +580,7 @@ jobs:
         uses: ./.github/actions/committed-bytes
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           # The page's Rust pieces (ui-leptos/) compile to WebAssembly.
@@ -866,7 +866,7 @@ jobs:
       # As the windows job installs it, wasm target and all, or this misses
       # that job's cache (see gui-test-app-linux's cache step).
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           # The page's Rust pieces (ui-leptos/) compile to WebAssembly.
@@ -946,7 +946,7 @@ jobs:
         uses: ./.github/actions/committed-bytes
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
@@ -1050,7 +1050,7 @@ jobs:
         uses: ./.github/actions/committed-bytes
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16); the action has no release tags
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10); the action has no release tags
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 

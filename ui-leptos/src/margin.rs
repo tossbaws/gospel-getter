@@ -3,9 +3,15 @@
 //! printed Bible's margin (where each goes is `margin_text`'s). Aa's "Notes
 //! beside the text" (and M) says when: in reading mode (the default), or
 //! always, outside reading mode too, or never; a setting of this
-//! computer's that no backup carries. Read-only: a note's reference, its
-//! "more" or a click on it selects its verses and opens the selection card
-//! with them, the note among their notes, where it's edited as ever.
+//! computer's that no backup carries. Read-only: a note's reference line is
+//! the one way to edit it, selecting its verses and opening the selection
+//! card with them, the note among their notes.
+//!
+//! A long note is folded; "more" (or a click on its words) opens it in
+//! place, as a layer over the notes below it, and "less" folds it. Nothing
+//! is selected, no card opens and no other note moves ([`Open`]): it's for
+//! reading from. One note is open at a time, until "less", Escape
+//! ([`fold_open`]), a chapter turn, another pane or a change of layout.
 //!
 //! The margin is absolutely placed beside the reading column (in
 //! `.chapter-main`, after the chapter in reading order), so drawing it never
@@ -49,6 +55,7 @@ use crate::aa;
 use crate::aa_text::Beside;
 use crate::bridge;
 use crate::card;
+use crate::clicks;
 use crate::dom;
 use crate::dto::SelectionNote;
 use crate::findings_text::{self, FindingGroup};
@@ -88,8 +95,20 @@ struct InPane {
     placed_findings: Vec<(FindingGroup, Anchor)>,
 }
 
+/// The note open in place.
+struct Open {
+    pane: PaneId,
+    note: i64,
+    /// How tall it was folded, in px: what the notes below it are stacked
+    /// by while it's open, so opening and folding it moves none of them.
+    folded_height: f64,
+    /// The layout it was opened in ([`layout`]): it's folded in any other.
+    layout: String,
+}
+
 struct State {
     panes: PerPane<InPane>,
+    open: Option<Open>,
     /// A frame is asked for, to place the notes.
     frame_pending: bool,
     /// How long the last placing took, in milliseconds.
@@ -99,6 +118,7 @@ struct State {
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State {
         panes: PerPane::new(|_| InPane::default()),
+        open: None,
         frame_pending: false,
         last_ms: 0.0,
     });
@@ -309,6 +329,9 @@ fn wanted(pane: PaneId, column: &HtmlElement) -> Shown {
 /// margin's notes beside their verses.
 fn place() {
     let started = now();
+    if with(|s| s.open.as_ref().map(|open| open.layout.clone())).is_some_and(|l| l != layout()) {
+        fold_open();
+    }
     for pane in [PaneId::First, PaneId::Second] {
         place_in(pane);
     }
@@ -362,9 +385,10 @@ fn clear(pane: PaneId) {
             None,
         );
     }
-    with_pane(pane, |s| {
-        s.placed.clear();
-        s.placed_findings.clear();
+    with(|s| {
+        s.open.take_if(|open| open.pane == pane);
+        s.panes[pane].placed.clear();
+        s.panes[pane].placed_findings.clear();
     });
 }
 
@@ -466,10 +490,12 @@ fn draw(pane: PaneId, column: &HtmlElement, shown: Shown) {
     });
 }
 
-/// A click on a note, its reference or "more" (or a marker; Enter and
-/// Space click them) opens it; the click goes no further, so it neither
-/// selects the verse a marker is in nor clears the selection. A verse's
-/// findings, their toggle and their actions are `findings`'.
+/// A click on a note's reference (or a marker; Enter and Space click them)
+/// opens the card with it; one on "more" or "less", or on the words of a
+/// note that folds, opens it in place or folds it; one on a short note's
+/// words does nothing. The click goes no further, so it neither selects
+/// the verse a marker is in nor clears the selection. A verse's findings,
+/// their toggle and their actions are `findings`'.
 fn listen(pane: PaneId, target: &Element) {
     dom::on(target, "keydown", |event| {
         if let Some(event) = event.dyn_ref::<web_sys::KeyboardEvent>() {
@@ -480,10 +506,11 @@ fn listen(pane: PaneId, target: &Element) {
         if crate::findings::on_click(&event) {
             return;
         }
-        let note_id = event
-            .target()
-            .and_then(|t| t.dyn_into::<Element>().ok())
-            .and_then(|t| t.closest("[data-note-id]").ok().flatten())
+        let Some(target) = event.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
+            return;
+        };
+        let within = |selector: &str| target.closest(selector).ok().flatten();
+        let note_id = within("[data-note-id]")
             .and_then(|el| el.get_attribute("data-note-id"))
             .and_then(|id| id.parse::<i64>().ok());
         if let Some(note_id) = note_id {
@@ -491,18 +518,112 @@ fn listen(pane: PaneId, target: &Element) {
             if let Some(event) = event.dyn_ref::<MouseEvent>() {
                 event.prevent_default();
             }
-            open(pane, note_id);
+            if within(".margin-note-ref, .margin-marker").is_some() {
+                open_card(pane, note_id);
+            } else if within(".margin-note-more").is_some()
+                || (within(".is-folded, .is-open").is_some() && !clicks::text_selected())
+            {
+                toggle(pane, note_id);
+            }
         }
     });
 }
 
-/// Opens note `note_id`, in `pane`: its verses selected and the card with
-/// them, the note among their notes (`margin_text::selection`). A note no
-/// selection of this translation's verses can reach (past the chapter's
-/// end here) opens in the note editor, as the Library's Edit opens it. The
-/// pointer pressed in the pane made it the active one (`pane`), whose
-/// verses the card selects.
-fn open(pane: PaneId, note_id: i64) {
+/// The page's layout, as far as an open note cares: the window's size, the
+/// settings on `<html>` (its `data-` attributes) and the active pane. Not
+/// the column's own size: where the scroll bar takes room, a note opened
+/// past the page's end brings it in, and that must not fold the note.
+fn layout() -> String {
+    let width = web_sys::window()
+        .and_then(|w| w.inner_width().ok()?.as_f64())
+        .unwrap_or_default();
+    let height = root().map_or(0, |html| html.client_height());
+    let mut settings: Vec<String> = root()
+        .map(|html| {
+            html.get_attribute_names()
+                .iter()
+                .filter_map(|name| name.as_string())
+                .filter(|name| name.starts_with("data-"))
+                .map(|name| format!("{name}={}", html.get_attribute(&name).unwrap_or_default()))
+                .collect()
+        })
+        .unwrap_or_default();
+    settings.sort_unstable();
+    format!(
+        "{width}x{height} {} {}",
+        pane::active().name(),
+        settings.join(" ")
+    )
+}
+
+/// Note `note_id` in `pane`'s margin.
+fn in_margin(pane: PaneId, note_id: i64) -> Option<HtmlElement> {
+    pane.query(&format!(
+        r#".margin-notes .margin-note[data-note-id="{note_id}"]"#
+    ))
+}
+
+/// Opens note `note_id` in place, folding the one that was open, or folds
+/// it if it's the one.
+fn toggle(pane: PaneId, note_id: i64) {
+    let was_open = with(|s| {
+        s.open
+            .as_ref()
+            .is_some_and(|open| open.pane == pane && open.note == note_id)
+    });
+    fold_open();
+    if was_open {
+        return;
+    }
+    let Some(note) = in_margin(pane, note_id) else {
+        return;
+    };
+    let open = Open {
+        pane,
+        note: note_id,
+        folded_height: f64::from(note.offset_height()),
+        layout: layout(),
+    };
+    show_open(&note, &open, true);
+    with(|s| s.open = Some(open));
+}
+
+/// Folds the note open in place. Whether there was one.
+pub fn fold_open() -> bool {
+    let Some(open) = with(|s| s.open.take()) else {
+        return false;
+    };
+    // A chapter turn may have taken it off the page already.
+    let Some(note) = in_margin(open.pane, open.note) else {
+        return false;
+    };
+    show_open(&note, &open, false);
+    true
+}
+
+/// Shows `note` (`at`'s) open in place, or folded again.
+fn show_open(note: &HtmlElement, at: &Open, open: bool) {
+    let _ = note.class_list().toggle_with_force("is-open", open);
+    fold(note, !open);
+    let reference = with_pane(at.pane, |s| {
+        let placed = s.placed.iter().find(|p| p.note.id == at.note)?;
+        Some(placed.note.reference.clone())
+    });
+    if let (Some(more), Some(reference)) = (part(note, ".margin-note-more"), reference) {
+        more.set_hidden(false);
+        more.set_text_content(Some(text::more_text(open)));
+        let _ = more.set_attribute("aria-expanded", if open { "true" } else { "false" });
+        let _ = more.set_attribute("aria-label", &text::more_label(&reference, open));
+    }
+}
+
+/// Opens the card on note `note_id`, in `pane`: its verses selected and the
+/// card with them, the note among their notes (`margin_text::selection`). A
+/// note no selection of this translation's verses can reach (past the
+/// chapter's end here) opens in the note editor, as the Library's Edit
+/// opens it. The pointer pressed in the pane made it the active one
+/// (`pane`), whose verses the card selects.
+fn open_card(pane: PaneId, note_id: i64) {
     let found = with_pane(pane, |s| {
         let code = s.chapter.as_ref()?.2.clone();
         let p = s.placed.iter().find(|p| p.note.id == note_id)?;
@@ -617,6 +738,14 @@ fn place_notes(pane: PaneId, column: &HtmlElement, aside: &HtmlElement, top_of: 
         })
         .collect();
 
+    // The note open in place keeps the room it had folded.
+    let open = with(|s| {
+        s.open
+            .as_ref()
+            .filter(|open| open.pane == pane)
+            .map(|open| (open.note, open.folded_height))
+    });
+
     // Every box read in one pass (the page laid out once): which notes are
     // cut short (their words past the fold; "more" overlays the faded foot,
     // so folding changes no note's height), where each would go, and how
@@ -655,7 +784,11 @@ fn place_notes(pane: PaneId, column: &HtmlElement, aside: &HtmlElement, top_of: 
         .collect();
     let heights: Vec<f64> = notes
         .iter()
-        .map(|note| note.as_ref().map_or(0.0, |n| f64::from(n.offset_height())))
+        .zip(&ids)
+        .map(|(note, (id, _, _))| match open {
+            Some((open, folded_height)) if *id == Some(open) => folded_height,
+            _ => note.as_ref().map_or(0.0, |n| f64::from(n.offset_height())),
+        })
         .collect();
     let tops = text::stack(&wanted, &heights, text::STACK_GAP_PX);
 
@@ -664,7 +797,9 @@ fn place_notes(pane: PaneId, column: &HtmlElement, aside: &HtmlElement, top_of: 
     {
         if let Some(note) = note {
             let _ = note.style().set_property("top", &format!("{top}px"));
-            fold(note, *folded);
+            if id.is_none() || *id != open.map(|(open, _)| open) {
+                fold(note, *folded);
+            }
         }
         if let (Some((span_top, span_height)), Some(rule)) =
             (span, id.and_then(|id| rules.get(&id)))

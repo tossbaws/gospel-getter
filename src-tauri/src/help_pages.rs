@@ -11,7 +11,7 @@ use crate::credit_links::messages;
 /// The website's guide (☰ → Online guide). Installed copies keep this
 /// address until they update, so when the site moves, this address must
 /// keep redirecting to the guide.
-pub const GUIDE_PAGE: &str = "https://gospelgetter.chirhocode.com/guide.html";
+pub const GUIDE_PAGE: &str = "https://chirhocode.com/gospel-getter/guide.html";
 
 /// How to set up an AI agent, the README's section the website's own link
 /// opens (Aa → AI agents → How to set it up). The page's link shows it as
@@ -53,7 +53,7 @@ mod tests {
     fn each_help_page_opens_its_fixed_page() {
         assert_eq!(
             help_page_url("guide"),
-            Some("https://gospelgetter.chirhocode.com/guide.html")
+            Some("https://chirhocode.com/gospel-getter/guide.html")
         );
         assert_eq!(
             help_page_url("ai-setup"),

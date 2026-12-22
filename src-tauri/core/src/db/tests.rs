@@ -463,11 +463,16 @@ async fn upgrading_from_2_29_0_takes_out_the_webs_empty_verses_once() {
     // write-ahead log is folded in).
     pool.close().await;
     let snapshot = TempDb::new("web_unnumbered_upgrade_snapshot");
+    // On Windows the log can still be there just as close returns (CI,
+    // 2026-11-22, 2026-12-12, 2026-12-13), so wait for it, up to 5 s,
+    // rather than look once. One still there after that is a real failure.
     for suffix in ["-wal", "-shm"] {
-        assert!(
-            !super::connect::beside(&db.path(), suffix).exists(),
-            "{suffix}"
-        );
+        let file = super::connect::beside(&db.path(), suffix);
+        let started = Instant::now();
+        while file.exists() && started.elapsed() < std::time::Duration::from_secs(5) {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(!file.exists(), "{suffix}");
     }
     std::fs::copy(db.path(), snapshot.path()).unwrap();
     let pool = db.connect().await;

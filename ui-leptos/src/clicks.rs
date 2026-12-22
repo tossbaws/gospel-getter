@@ -60,8 +60,9 @@ fn verse_of(verse: &Element) -> Option<(String, i64)> {
 }
 
 /// Text is selected on the page: a click that ends a drag-highlight is the
-/// reader selecting text, not choosing a verse.
-fn text_selected() -> bool {
+/// reader selecting text, not choosing a verse (nor opening or folding a
+/// margin note, `margin`).
+pub fn text_selected() -> bool {
     web_sys::window()
         .and_then(|w| w.get_selection().ok().flatten())
         .is_some_and(|selection| !selection.is_collapsed())

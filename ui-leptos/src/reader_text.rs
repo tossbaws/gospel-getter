@@ -14,6 +14,7 @@
 //! italics or raised where the backend's parts say, never changed.
 
 use crate::dto::{ChapterSide, Compare, Edge, Reading, Translation, Verse, Xref};
+use crate::nav_text::RecentPlace;
 use crate::passage_reference::{RANGE_UNAVAILABLE, verse_range};
 use crate::verse_parts::{Footnote, PartKind, SegmentKind};
 
@@ -888,10 +889,16 @@ pub struct History {
     /// Whether `places[index]` is what's on screen: not while a jump, or a
     /// step back or forward, is on its way.
     shown: bool,
-    /// Bumped by each jump and step, so a step overtaken by a newer one
-    /// does nothing once it's done. It only grows, across a pane closed and
+    /// Bumped by each jump and step, so one overtaken by a newer one does
+    /// nothing once it's done. It only grows, across a pane closed and
     /// opened again too ([`Self::after_close`]).
     token: u64,
+    /// The place the reader left as the jump or step on its way began (in
+    /// the translation it was read in), until one lands and it's a recent
+    /// place. A jump or step that takes over from one still on its way
+    /// keeps it: nothing is on screen meanwhile ([`Self::here`]), so the
+    /// place left is still this one.
+    leaving: Option<RecentPlace>,
 }
 
 impl History {
@@ -912,6 +919,7 @@ impl History {
         self.going = None;
         self.failed = None;
         self.shown = true;
+        self.leaving = None;
     }
 
     /// Whether there's any place at all (the history has started).
@@ -935,17 +943,37 @@ impl History {
         place.scroll_y = Some(scroll_y);
     }
 
-    /// A jump begins (the reader is leaving, see [`Self::remember_leaving`]).
-    pub fn begin_jump(&mut self) {
+    /// The reader leaves `leaving`, the place on screen ([`Self::here`],
+    /// once brought up to date, see [`Self::remember_leaving`]), for a jump
+    /// or step beginning now. With one still on its way, nothing is on
+    /// screen, and the place it left is the one left still.
+    fn depart(&mut self, leaving: Option<RecentPlace>) {
+        if self.shown {
+            self.leaving = leaving;
+        }
+    }
+
+    /// A jump begins, leaving `leaving` (see [`Self::depart`]): its token,
+    /// for [`Self::end_jump`].
+    pub fn begin_jump(&mut self, leaving: Option<RecentPlace>) -> u64 {
+        self.depart(leaving);
         self.going = None;
         self.failed = None;
         self.shown = false;
         self.token += 1;
+        self.token
     }
 
-    /// A jump has landed on `place` (or not, when `landed` is `None`):
-    /// recorded, unless it's the place already there.
-    pub fn end_jump(&mut self, landed: Option<Place>) {
+    /// The jump with `token` has landed on `place` (or not, when `landed`
+    /// is `None`): recorded, unless it's the place already there. Landed,
+    /// the place it left, to go into Recent places before it; not, that's
+    /// let go. A jump a newer jump or step has taken over from changes
+    /// nothing, as [`Self::end_go`].
+    pub fn end_jump(&mut self, token: u64, landed: Option<Place>) -> Option<RecentPlace> {
+        if !self.current(token) {
+            return None;
+        }
+        let leaving = self.leaving.take().filter(|_| landed.is_some());
         if let Some(place) = landed {
             let here = self.index.and_then(|i| self.places.get(i));
             let same = here.is_some_and(|h| {
@@ -965,6 +993,7 @@ impl History {
             }
         }
         self.shown = true;
+        leaving
     }
 
     /// Whether there's a place `step` away (-1 back, 1 forward).
@@ -980,7 +1009,8 @@ impl History {
 
     /// The place on screen, while it is (not while a jump or a step is on
     /// its way): the place a jump or a step leaves, once brought up to
-    /// date ([`Self::remember_leaving`]).
+    /// date ([`Self::remember_leaving`]). One begun while another is on
+    /// its way leaves what that one left ([`Self::depart`]).
     pub fn here(&self) -> Option<&Place> {
         self.index
             .filter(|_| self.shown)
@@ -997,15 +1027,17 @@ impl History {
             .filter(|&i| i < self.places.len())
     }
 
-    /// Steps back or forward: the place to open, and the step's token, or
-    /// `None` at the history's end. The place is the one on screen only
-    /// once it's read ([`Self::end_go`]).
-    pub fn begin_go(&mut self, step: i32) -> Option<(u64, Place)> {
+    /// Steps back or forward, leaving `leaving` (see [`Self::depart`]):
+    /// the place to open, and the step's token, or `None` at the history's
+    /// end. The place is the one on screen only once it's read
+    /// ([`Self::end_go`]).
+    pub fn begin_go(&mut self, step: i32, leaving: Option<RecentPlace>) -> Option<(u64, Place)> {
         let target = self.target(step)?;
-        Some(self.go_to(target))
+        Some(self.go_to(target, leaving))
     }
 
-    fn go_to(&mut self, target: usize) -> (u64, Place) {
+    fn go_to(&mut self, target: usize, leaving: Option<RecentPlace>) -> (u64, Place) {
+        self.depart(leaving);
         self.going = Some(target);
         self.failed = None;
         self.shown = false;
@@ -1024,12 +1056,17 @@ impl History {
     /// Try again on `book_id` `chapter`, after a step to it couldn't be
     /// read: the step again, as [`Self::begin_go`], or `None` if that isn't
     /// what couldn't be read.
-    pub fn begin_retry(&mut self, book_id: i64, chapter: i64) -> Option<(u64, Place)> {
+    pub fn begin_retry(
+        &mut self,
+        book_id: i64,
+        chapter: i64,
+        leaving: Option<RecentPlace>,
+    ) -> Option<(u64, Place)> {
         if !self.can_retry(book_id, chapter) {
             return None;
         }
         let target = self.failed?;
-        Some(self.go_to(target))
+        Some(self.go_to(target, leaving))
     }
 
     /// Something other than a step is being read (a chapter turn, say), so
@@ -1038,20 +1075,22 @@ impl History {
         self.failed = None;
     }
 
-    /// Whether the step with `token` is still the latest.
+    /// Whether the jump or step with `token` is still the latest.
     pub fn current(&self, token: u64) -> bool {
         self.token == token
     }
 
     /// The step with `token` is done, its place read (`loaded`) or not.
-    /// Read, it's the place on screen. Not, the place left is still on
+    /// Read, it's the place on screen, and the place it left is returned,
+    /// to go into Recent places before it. Not, the place left is still on
     /// screen and the history is as it was, the place left included, so
     /// trying again (or Try again) reaches the same place. A step a newer
     /// step or jump has taken over from changes nothing.
-    pub fn end_go(&mut self, token: u64, loaded: bool) {
+    pub fn end_go(&mut self, token: u64, loaded: bool) -> Option<RecentPlace> {
         if !self.current(token) {
-            return;
+            return None;
         }
+        let leaving = self.leaving.take().filter(|_| loaded);
         let going = self.going.take();
         if loaded {
             self.index = going.or(self.index);
@@ -1059,6 +1098,7 @@ impl History {
             self.failed = going;
         }
         self.shown = true;
+        leaving
     }
 }
 
@@ -1536,6 +1576,12 @@ mod tests {
         assert_eq!(history_end(1), "Nothing later in this session.");
     }
 
+    /// A jump, begun and landed on `landed` (or not), leaving nothing.
+    fn jump(h: &mut History, landed: Option<Place>) {
+        let token = h.begin_jump(None);
+        h.end_jump(token, landed);
+    }
+
     fn landed(book_id: i64, chapter: i64, verses: Option<(i64, i64)>) -> Option<Place> {
         Some(Place {
             start: verses.map(|v| v.0),
@@ -1548,17 +1594,15 @@ mod tests {
     fn a_step_from_before_a_close_never_matches_one_after() {
         let mut h = History::default();
         h.start(43, 3);
-        h.begin_jump();
-        h.end_jump(Some(Place::chapter(43, 4)));
-        let (old, _) = h.begin_go(-1).unwrap();
+        jump(&mut h, Some(Place::chapter(43, 4)));
+        let (old, _) = h.begin_go(-1, None).unwrap();
         // The pane closes with that step on its way, opens again, and the
         // reader takes as many steps as before.
         let mut h = h.after_close();
         assert!(!h.started());
         h.start(45, 5);
-        h.begin_jump();
-        h.end_jump(Some(Place::chapter(45, 8)));
-        let (new, _) = h.begin_go(-1).unwrap();
+        jump(&mut h, Some(Place::chapter(45, 8)));
+        let (new, _) = h.begin_go(-1, None).unwrap();
         assert_ne!(old, new);
         assert!(!h.current(old));
         // The old step ending changes nothing; the new one lands.
@@ -1576,13 +1620,11 @@ mod tests {
         assert!(!h.can_go(-1));
         // A jump to Romans 8:28, then a turn to Romans 9, then a jump.
         h.remember_leaving(Some((43, 3)), 120.0);
-        h.begin_jump();
-        h.end_jump(landed(45, 8, Some((28, 28))));
+        jump(&mut h, landed(45, 8, Some((28, 28))));
         h.remember_leaving(Some((45, 9)), 40.0);
-        h.begin_jump();
-        h.end_jump(landed(1, 1, None));
+        jump(&mut h, landed(1, 1, None));
         assert!(h.can_go(-1) && !h.can_go(1));
-        let (token, place) = h.begin_go(-1).unwrap();
+        let (token, place) = h.begin_go(-1, None).unwrap();
         assert!(h.current(token));
         // The place moved with the reader: Romans 9, from where they left.
         assert_eq!(
@@ -1593,13 +1635,12 @@ mod tests {
             }
         );
         h.end_go(token, true);
-        let (token, first) = h.begin_go(-1).unwrap();
+        let (token, first) = h.begin_go(-1, None).unwrap();
         assert_eq!(first.scroll_y, Some(120.0));
         h.end_go(token, true);
         assert!(!h.can_go(-1) && h.can_go(1));
         // A jump from here drops the places ahead.
-        h.begin_jump();
-        h.end_jump(landed(19, 23, None));
+        jump(&mut h, landed(19, 23, None));
         assert!(!h.can_go(1));
         assert_eq!(h.places.len(), 2);
     }
@@ -1608,20 +1649,17 @@ mod tests {
     fn history_skips_the_same_place_keeps_fifty_and_drops_overtaken_steps() {
         let mut h = History::default();
         h.start(1, 1);
-        h.begin_jump();
-        h.end_jump(landed(1, 1, None));
+        jump(&mut h, landed(1, 1, None));
         assert_eq!(h.places.len(), 1, "the same place isn't recorded twice");
-        h.begin_jump();
-        h.end_jump(None);
+        jump(&mut h, None);
         assert_eq!(h.places.len(), 1, "a jump that didn't land isn't either");
         for chapter in 2..=60 {
-            h.begin_jump();
-            h.end_jump(landed(1, chapter, None));
+            jump(&mut h, landed(1, chapter, None));
         }
         assert_eq!(h.places.len(), HISTORY_LIMIT);
         assert_eq!(h.places[0].chapter, 11);
-        let (older, _) = h.begin_go(-1).unwrap();
-        let (newer, _) = h.begin_go(-1).unwrap();
+        let (older, _) = h.begin_go(-1, None).unwrap();
+        let (newer, _) = h.begin_go(-1, None).unwrap();
         assert!(!h.current(older) && h.current(newer));
         // While a step is on its way, leaving remembers nothing.
         let before = h.clone();
@@ -1634,11 +1672,9 @@ mod tests {
         let mut h = History::default();
         h.start(43, 3);
         h.remember_leaving(Some((43, 3)), 100.0);
-        h.begin_jump();
-        h.end_jump(landed(19, 23, None));
+        jump(&mut h, landed(19, 23, None));
         h.remember_leaving(Some((19, 23)), 200.0);
-        h.begin_jump();
-        h.end_jump(landed(45, 8, None));
+        jump(&mut h, landed(45, 8, None));
         h.remember_leaving(Some((45, 8)), 300.0);
         h
     }
@@ -1661,7 +1697,7 @@ mod tests {
         assert_eq!(h3.toward(1), None);
         // On the way back, nothing's on screen yet; Back again goes from
         // where the step is going, as `can_go` does.
-        let (token, _) = h3.begin_go(-1).unwrap();
+        let (token, _) = h3.begin_go(-1, None).unwrap();
         assert_eq!(h3.here(), None);
         assert_eq!(h3.toward(-1), Some(&at((43, 3), 100.0)));
         h3.end_go(token, true);
@@ -1669,9 +1705,9 @@ mod tests {
         assert_eq!(h3.toward(1), Some(&at((45, 8), 300.0)));
         // A jump's place carries its verses.
         h.start(43, 3);
-        h.begin_jump();
+        let token = h.begin_jump(None);
         assert_eq!(h.here(), None, "not while a jump is on its way");
-        h.end_jump(landed(45, 8, Some((28, 28))));
+        h.end_jump(token, landed(45, 8, Some((28, 28))));
         assert_eq!(h.here(), landed(45, 8, Some((28, 28))).as_ref());
         assert_eq!(h.toward(-1), Some(&Place::chapter(43, 3)));
     }
@@ -1681,7 +1717,7 @@ mod tests {
     fn a_failed_back_leaves_the_history_as_it_was_and_trying_again_reaches_the_place() {
         let mut h = three_places();
         let before = h.places.clone();
-        let (token, place) = h.begin_go(-1).unwrap();
+        let (token, place) = h.begin_go(-1, None).unwrap();
         assert_eq!(place, at((19, 23), 200.0));
         h.end_go(token, false);
         assert_eq!(h.places, before);
@@ -1690,10 +1726,10 @@ mod tests {
         h.remember_leaving(Some((45, 8)), 310.0);
         assert_eq!(h.places[1], at((19, 23), 200.0), "Psalm 23 is kept");
         assert_eq!(h.places[2], at((45, 8), 310.0));
-        let (token, place) = h.begin_go(-1).unwrap();
+        let (token, place) = h.begin_go(-1, None).unwrap();
         assert_eq!(place, at((19, 23), 200.0), "not John 3");
         h.end_go(token, true);
-        let (token, place) = h.begin_go(1).unwrap();
+        let (token, place) = h.begin_go(1, None).unwrap();
         assert_eq!(place, at((45, 8), 310.0));
         h.end_go(token, true);
         assert!(!h.can_go(1));
@@ -1703,21 +1739,21 @@ mod tests {
     fn a_failed_forward_leaves_the_history_as_it_was_and_trying_again_reaches_the_place() {
         let mut h = three_places();
         for _ in 0..2 {
-            let (token, _) = h.begin_go(-1).unwrap();
+            let (token, _) = h.begin_go(-1, None).unwrap();
             h.end_go(token, true);
         }
         h.remember_leaving(Some((43, 3)), 150.0);
         let before = h.places.clone();
-        let (token, place) = h.begin_go(1).unwrap();
+        let (token, place) = h.begin_go(1, None).unwrap();
         assert_eq!(place, at((19, 23), 200.0));
         h.end_go(token, false);
         assert_eq!((h.places.clone(), h.index), (before, Some(0)));
         assert!(!h.can_go(-1));
         h.remember_leaving(Some((43, 3)), 160.0);
-        let (token, place) = h.begin_go(1).unwrap();
+        let (token, place) = h.begin_go(1, None).unwrap();
         assert_eq!(place, at((19, 23), 200.0), "not Romans 8");
         h.end_go(token, true);
-        let (token, place) = h.begin_go(-1).unwrap();
+        let (token, place) = h.begin_go(-1, None).unwrap();
         assert_eq!(place, at((43, 3), 160.0));
         h.end_go(token, true);
     }
@@ -1726,8 +1762,8 @@ mod tests {
     fn a_late_failure_never_undoes_a_newer_step_or_jump() {
         // Back twice, the second read first; then the first fails.
         let mut h = three_places();
-        let (older, _) = h.begin_go(-1).unwrap();
-        let (newer, place) = h.begin_go(-1).unwrap();
+        let (older, _) = h.begin_go(-1, None).unwrap();
+        let (newer, place) = h.begin_go(-1, None).unwrap();
         assert_eq!(place, at((43, 3), 100.0), "two Backs go back two");
         h.end_go(newer, true);
         h.end_go(older, false);
@@ -1735,17 +1771,16 @@ mod tests {
         assert!(h.shown && h.failed.is_none());
         // A newer step that fails leaves the history as before both.
         let mut h = three_places();
-        let (older, _) = h.begin_go(-1).unwrap();
-        let (newer, _) = h.begin_go(-1).unwrap();
+        let (older, _) = h.begin_go(-1, None).unwrap();
+        let (newer, _) = h.begin_go(-1, None).unwrap();
         h.end_go(newer, false);
         h.end_go(older, true);
         assert_eq!(h.index, Some(2));
         // A jump on its way takes over from a step: it's recorded after
         // the place on screen, and the step's late answer changes nothing.
         let mut h = three_places();
-        let (step, _) = h.begin_go(-1).unwrap();
-        h.begin_jump();
-        h.end_jump(landed(1, 1, None));
+        let (step, _) = h.begin_go(-1, None).unwrap();
+        jump(&mut h, landed(1, 1, None));
         h.end_go(step, false);
         assert_eq!(h.places.len(), 4);
         assert_eq!((h.index, h.places[3].chapter), (Some(3), 1));
@@ -1755,21 +1790,118 @@ mod tests {
     #[test]
     fn try_again_after_a_failed_step_takes_the_step() {
         let mut h = three_places();
-        let (token, _) = h.begin_go(-1).unwrap();
+        let (token, _) = h.begin_go(-1, None).unwrap();
         h.end_go(token, false);
         assert!(!h.can_retry(45, 8) && h.can_retry(19, 23));
-        assert!(h.begin_retry(45, 8).is_none());
-        let (token, place) = h.begin_retry(19, 23).unwrap();
+        assert!(h.begin_retry(45, 8, None).is_none());
+        let (token, place) = h.begin_retry(19, 23, None).unwrap();
         assert_eq!(place, at((19, 23), 200.0));
         h.end_go(token, true);
         assert_eq!(h.index, Some(1));
         assert!(!h.can_retry(19, 23));
         // Anything else read since, and Try again is that load's own.
         let mut h = three_places();
-        let (token, _) = h.begin_go(-1).unwrap();
+        let (token, _) = h.begin_go(-1, None).unwrap();
         h.end_go(token, false);
         h.forget_failed();
-        assert!(h.begin_retry(19, 23).is_none());
+        assert!(h.begin_retry(19, 23, None).is_none());
+    }
+
+    /// GG-W02: a jump a newer jump or step has taken over from changes
+    /// nothing as it ends, landed or not, as a step's doesn't.
+    #[test]
+    fn a_jump_taken_over_from_changes_nothing_as_it_ends() {
+        let mut h = three_places();
+        let older = h.begin_jump(None);
+        let newer = h.begin_jump(None);
+        let before = h.clone();
+        assert_eq!(h.end_jump(older, landed(1, 1, None)), None);
+        assert_eq!(h, before, "never landed");
+        h.end_jump(older, None);
+        assert_eq!(h, before, "still on its way");
+        assert!(!h.shown && h.here().is_none());
+        // The newer one lands as any jump does.
+        h.end_jump(newer, landed(19, 23, None));
+        assert!(h.shown);
+        assert_eq!((h.index, h.places.len()), (Some(3), 4));
+        assert_eq!(h.here(), landed(19, 23, None).as_ref());
+        // A step taking over from a jump too.
+        let jumped = h.begin_jump(None);
+        let (step, _) = h.begin_go(-1, None).unwrap();
+        let before = h.clone();
+        h.end_jump(jumped, landed(1, 1, None));
+        assert_eq!(h, before);
+        h.end_go(step, true);
+        assert_eq!(h.index, Some(2));
+    }
+
+    fn left(book_id: i64, chapter: i64) -> RecentPlace {
+        RecentPlace {
+            book_id,
+            chapter,
+            start: None,
+            end: None,
+            translation: "kjv".to_string(),
+        }
+    }
+
+    /// GG-W02: whichever jump or step lands, after others took over from
+    /// each other, has the place left when the first began; the places
+    /// passed on the way never are.
+    #[test]
+    fn the_place_left_goes_to_whichever_jump_or_step_lands() {
+        // A jump, then another: nothing is on screen as the second begins,
+        // and a place it's given then isn't the place left.
+        let mut h = three_places();
+        let first = h.begin_jump(Some(left(45, 8)));
+        let second = h.begin_jump(Some(left(19, 23)));
+        assert_eq!(h.end_jump(first, landed(19, 23, None)), None);
+        assert_eq!(h.end_jump(second, landed(1, 1, None)), Some(left(45, 8)));
+        assert_eq!(h.leaving, None, "let go once recorded");
+        // Back, then Back (Genesis 1, then Romans 8 and Psalm 23).
+        let (older, _) = h.begin_go(-1, Some(left(1, 1))).unwrap();
+        let (newer, place) = h.begin_go(-1, None).unwrap();
+        assert_eq!(place.chapter, 23);
+        assert_eq!(h.end_go(older, true), None);
+        assert_eq!(h.end_go(newer, true), Some(left(1, 1)));
+        // A jump, then Back.
+        let jumped = h.begin_jump(Some(left(19, 23)));
+        let (step, _) = h.begin_go(-1, None).unwrap();
+        assert_eq!(h.end_jump(jumped, None), None);
+        assert_eq!(h.end_go(step, true), Some(left(19, 23)));
+        assert_eq!(h.index, Some(0));
+        // Forward, then a jump.
+        let (step, _) = h.begin_go(1, Some(left(43, 3))).unwrap();
+        let jumped = h.begin_jump(None);
+        assert_eq!(h.end_go(step, true), None);
+        assert_eq!(h.end_jump(jumped, landed(66, 22, None)), Some(left(43, 3)));
+        assert_eq!(h.leaving, None);
+    }
+
+    /// GG-W02: a jump or step that doesn't land lets the place it left go;
+    /// the next one leaves the place on screen then.
+    #[test]
+    fn the_place_left_is_let_go_when_nothing_lands() {
+        let mut h = three_places();
+        let (token, _) = h.begin_go(-1, Some(left(45, 8))).unwrap();
+        assert_eq!(h.end_go(token, false), None);
+        assert_eq!(h.leaving, None, "a step that couldn't be read");
+        // Try again leaves the place on screen as it begins.
+        let (token, _) = h.begin_retry(19, 23, Some(left(45, 9))).unwrap();
+        assert_eq!(h.end_go(token, true), Some(left(45, 9)));
+        // A jump that didn't land: it failed, or a chapter turn overtook
+        // its load (not a jump or step: the jump's still the latest).
+        let token = h.begin_jump(Some(left(19, 23)));
+        assert_eq!(h.end_jump(token, None), None);
+        assert_eq!(h.leaving, None);
+        assert!(h.shown, "settled: the next one has a place to leave");
+        let token = h.begin_jump(Some(left(19, 24)));
+        assert_eq!(h.end_jump(token, landed(1, 1, None)), Some(left(19, 24)));
+        // Starting over, or the pane closing, keeps none.
+        h.begin_jump(Some(left(1, 1)));
+        assert_eq!(h.after_close().leaving, None);
+        h.start(43, 3);
+        assert_eq!(h.leaving, None);
     }
 
     #[test]
