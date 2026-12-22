@@ -80,8 +80,9 @@
         </section>
 
         <!-- The walkthrough: one verse, from selecting it to comparing it,
-             recorded from the app (tools/site/capture_walkthrough.py). With
-             reduced motion asked for, or no AVIF, the page shows its last frame. -->
+             recorded from the app (tools/site/capture_walkthrough.py). It waits
+             for the reader to press play. preload="metadata", not "none": without the file's header,
+             Chromium ignores a click on the picture and only the small play button works. -->
         <section class="board walkthrough" id="walkthrough" aria-labelledby="walkthrough-title">
             <div class="pane pane-emerald-deep walkthrough-text">
                 <h2 id="walkthrough-title">See it at work</h2>
@@ -93,11 +94,10 @@
                 </ol>
             </div>
             <figure class="pane walkthrough-clip">
-                <picture>
-                    <source srcset="assets/walkthrough.avif" type="image/avif" media="(prefers-reduced-motion: no-preference)">
-                    <img src="assets/walkthrough-poster.webp" width="1600" height="1162" loading="lazy" decoding="async"
-                         alt="A 25-second recording of Gospel Getter in the Chi Rho theme, with no sound. John 3:16 in the King James Version is selected and a card opens under it; the verse is highlighted yellow; a note, “God’s love is the reason for the gift.”, is typed and saved; then the King James Version is compared with the World English Bible, side by side, with verse 16 highlighted in both. A caption under each step names it.">
-                </picture>
+                <video src="assets/walkthrough.mp4" poster="assets/walkthrough-poster.webp" width="1600" height="1162"
+                       controls playsinline preload="metadata" aria-label="Walkthrough of Gospel Getter, 25 seconds, no sound"
+                       aria-describedby="walkthrough-described"></video>
+                <figcaption class="visually-hidden" id="walkthrough-described">A 25-second recording of Gospel Getter in the Chi Rho theme, with no sound. John 3:16 in the King James Version is selected and a card opens under it; the verse is highlighted yellow; a note, “God’s love is the reason for the gift.”, is typed and saved; then the King James Version is compared with the World English Bible, side by side, with verse 16 highlighted in both. A caption above the app names each step.</figcaption>
             </figure>
         </section>
 

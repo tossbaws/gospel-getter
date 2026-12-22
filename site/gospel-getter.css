@@ -361,7 +361,7 @@
 }
 
 .walkthrough-steps {
-    margin: 0;
+    margin: 1.5rem 0 0;
     padding-left: 1.4em;
 }
 
@@ -380,7 +380,7 @@
     background: #0b0c0a;
 }
 
-.walkthrough-clip img {
+.walkthrough-clip video {
     display: block;
     width: 100%;
     height: auto;

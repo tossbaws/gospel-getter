@@ -9,21 +9,21 @@ own controls: select John 3:16, highlight it, add a note, then compare the
 KJV with the WEB. There's no pointer: each control gets the app's own
 keyboard focus ring just before it's used, so the eye sees where the next
 step happens. Nothing is drawn over the app. Each step's caption goes in a
-strip under the app's window, not on it.
+strip above the app's window, not on it: the browser draws the video's
+controls along the bottom, where they'd cover a strip under it.
 
 Usage, from the repository root, after the two builds capture_screenshots.py
 names (trunk build --release; cargo build ... --example frontend_bridge):
     PYTHONDONTWRITEBYTECODE=1 python3 tools/site/capture_walkthrough.py [--scale N] [--keep FRAMES_DIR]
 
-Writes site/assets/walkthrough.avif (animated AV1, looping) and
-site/assets/walkthrough-poster.webp (its last frame, which the page shows instead
-when the reader asks for reduced motion). Needs what capture_screenshots.py
-needs, plus ffmpeg with libsvtav1, ImageMagick 7 and Pillow.
+Writes site/assets/walkthrough.mp4 (H.264, no sound) and
+site/assets/walkthrough-poster.webp (its last frame, which the page shows until
+the reader presses play). Needs what capture_screenshots.py needs, plus ffmpeg
+with libx264, ImageMagick 7 and Pillow.
 """
 
 import argparse
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -240,7 +240,7 @@ def caption_at(marks, t):
 
 
 def compose(frames, marks, out_dir, scale):
-    """Each frame with its step's caption in a strip under it, and an ffmpeg
+    """Each frame with its step's caption in a strip above it, and an ffmpeg
     concat list timing each frame by when it was taken."""
     steps = [c for _, c in marks if c]
     strip_h = round(64 * scale)
@@ -256,7 +256,7 @@ def compose(frames, marks, out_dir, scale):
         frame = Image.open(path).convert("RGB")
         w, h = frame.size
         out = Image.new("RGB", (w, h + strip_h), STRIP_BG)
-        out.paste(frame, (0, 0))
+        out.paste(frame, (0, strip_h))
         if caption not in cache:
             strip = Image.new("RGB", (w, strip_h), STRIP_BG)
             if caption:
@@ -270,7 +270,7 @@ def compose(frames, marks, out_dir, scale):
                 draw.text((x, strip_h / 2), count, font=small, fill=GOLD, anchor="lm")
                 draw.text((x + cw + gap, strip_h / 2), caption, font=font, fill=INK, anchor="lm")
             cache[caption] = strip
-        out.paste(cache[caption], (0, h))
+        out.paste(cache[caption], (0, 0))
         name = out_dir / f"c-{i:05d}.png"
         out.save(name)
         nxt = frames[i + 1][0] if i + 1 < len(frames) else end
@@ -283,20 +283,27 @@ def compose(frames, marks, out_dir, scale):
 
 
 def encode(listing, poster_src, width):
-    avif = ASSETS / "walkthrough.avif"
+    # H.264, because it's the one format every current browser plays: Safari
+    # plays AV1 only on Macs and iPhones with a hardware decoder. A video, not
+    # an animated image, because only a video can be paused. The colours are
+    # converted and tagged as BT.709, or the clip starts in slightly different
+    # colours from its poster. Level 4.1 (so four reference frames) is what
+    # older phones' decoders take. faststart lets it play while it downloads.
+    video = ASSETS / "walkthrough.mp4"
     subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
-         "-i", str(listing), "-vf", f"fps={FPS},scale={width}:-2:flags=lanczos,format=yuv420p",
-         "-c:v", "libsvtav1", "-crf", "38", "-preset", "4", "-svtav1-params", "tune=0",
-         "-loop", "0", "-f", "avif", str(avif)],
-        check=True, env={**os.environ, "SVT_LOG": "1"})
+         "-i", str(listing), "-vf", f"fps={FPS},scale={width}:-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p",
+         "-c:v", "libx264", "-crf", "22", "-preset", "veryslow", "-refs", "4", "-level:v", "4.1", "-g", str(FPS * 5),
+         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+         "-an", "-map_metadata", "-1", "-movflags", "+faststart", str(video)],
+        check=True)
     poster = ASSETS / "walkthrough-poster.webp"
     # The clip's height, as ffmpeg's scale=W:-2 rounds it (down to even).
     w, h = Image.open(poster_src).size
     height = int(h * width / w) // 2 * 2
     subprocess.run(["magick", str(poster_src), "-resize", f"{width}x{height}!", "-strip", "-quality", "82",
                     "-define", "webp:method=6", str(poster)], check=True)
-    return avif, poster
+    return video, poster
 
 
 def main():
@@ -331,8 +338,8 @@ def main():
         span = next(t for t, c in marks if c is None)
         print(f"{len(frames)} frames over {span:.1f}s ({len(frames) / span:.1f} fps captured)")
         listing, last = compose(frames, marks, work, args.scale)
-        avif, poster = encode(listing, last, args.width)
-        for p in (avif, poster):
+        video, poster = encode(listing, last, args.width)
+        for p in (video, poster):
             print(f"{p.relative_to(ROOT)}  {p.stat().st_size / 1e6:.2f} MB")
         if args.keep:
             shutil.copytree(work, args.keep, dirs_exist_ok=True)
