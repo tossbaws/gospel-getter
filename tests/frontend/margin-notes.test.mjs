@@ -205,7 +205,10 @@ test('“more” opens a long note in place, over the notes below it, and “les
         assert.deepEqual(foldOf(long), { ...FOLDED, label: label('More') });
         assert.deepEqual(marginNotes(app).map((n) => n.top), tops);
         nothingSelected(app);
-        assert.equal(app.calls.length, before, 'the backend was asked nothing');
+        // But for the reading place, which the page saves by itself once a
+        // chapter has been still for 400 ms: on a slow runner that's now.
+        const asked = app.calls.slice(before).map((c) => c.cmd).filter((cmd) => cmd !== 'save_reading_position');
+        assert.deepEqual(asked, [], 'the backend was asked nothing');
         assert.deepEqual(app.consoleErrors, []);
     }));
 

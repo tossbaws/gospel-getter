@@ -394,9 +394,20 @@ mod tests {
                 .with_writer(log.clone())
                 .with_ansi(false),
         );
+        let query = format!("faith {SENTINEL}");
         let answer = {
             let _logging = tracing::subscriber::set_default(subscriber);
-            answer_search(&state, &format!("faith {SENTINEL}"), Some("kjv"), 0).await
+            // tracing decides once for the whole process whether anyone
+            // listens to a log line, on whichever thread logs it first: a
+            // test beside this one, failing a command with no subscriber,
+            // can settle that nobody does. So fail once, which settles it
+            // one way or the other, then have it decided again here, where
+            // this subscriber listens. In that order: a line nobody has
+            // logged isn't there to decide again, and before there's any
+            // subscriber, logging one doesn't count.
+            let _ = answer_search(&state, &query, Some("kjv"), 0).await;
+            tracing::callsite::rebuild_interest_cache();
+            answer_search(&state, &query, Some("kjv"), 0).await
         };
         assert_eq!(answer.err().as_deref(), Some("Search failed."));
         let logged = std::fs::read_to_string(dir.join("gospel-getter.log")).expect("the log");
