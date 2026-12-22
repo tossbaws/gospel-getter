@@ -10,7 +10,7 @@ search the whole Bible, compare any two translations verse by verse, and
 copy, bookmark or write notes on passages. No account and no network
 needed.
 
-**Download:** [Windows installer](https://github.com/tossbaws/gospel-getter/releases/latest/download/Gospel-Getter_x64-setup.exe) · [Linux AppImage](https://github.com/tossbaws/gospel-getter/releases/latest/download/Gospel-Getter_amd64.AppImage) · [.deb](https://github.com/tossbaws/gospel-getter/releases/latest/download/Gospel-Getter_amd64.deb) · [All installers and release notes](https://github.com/tossbaws/gospel-getter/releases/latest) · [Website and guide](https://gospelgetter.chirhocode.com/)
+**Download:** [Windows installer](https://github.com/tossbaws/gospel-getter/releases/latest/download/Gospel-Getter_x64-setup.exe) · [Linux AppImage](https://github.com/tossbaws/gospel-getter/releases/latest/download/Gospel-Getter_amd64.AppImage) · [.deb](https://github.com/tossbaws/gospel-getter/releases/latest/download/Gospel-Getter_amd64.deb) · [All installers and release notes](https://github.com/tossbaws/gospel-getter/releases/latest) · [Website and guide](https://chirhocode.com/gospel-getter/)
 
 **Works with AI agents (optional):** an MCP server lets an agent find
 scripture and your own notes, and its tools return the exact text and
@@ -864,7 +864,7 @@ says what isn't known about the file.
 
 Gospel Getter is free and always will be. If it helps you, you can leave
 a tip on [Ko-fi](https://ko-fi.com/crcllc) or on
-[the website](https://gospelgetter.chirhocode.com/#support). It's
+[the website](https://chirhocode.com/gospel-getter/#support). It's
 entirely optional and changes nothing in the app. Tips are final.
 
 ## License
