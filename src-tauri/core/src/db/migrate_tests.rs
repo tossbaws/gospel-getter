@@ -702,7 +702,9 @@ async fn the_limits_are_rusts_on_an_upgraded_database() {
 /// record the database has held, even with the same passages and dates.
 #[tokio::test]
 async fn an_import_that_replaces_everything_brings_back_no_old_id() {
-    use super::reader_data::{FindingsImport, NewBookmark, NewNote, apply_import};
+    use super::reader_data::{
+        FindingsImport, ImportMode, NewBookmark, NewNote, Replaceable, apply_import, replace_check,
+    };
     let (_v1, pool) = schema_1_database("schema_2_replace").await;
     readers_records(&pool).await;
     migrate(pool.write()).await.unwrap();
@@ -745,6 +747,12 @@ async fn an_import_that_replaces_everything_brings_back_no_old_id() {
         request: "love".to_string(),
         created_at: at,
     }];
+    let everything = Replaceable {
+        highlights: true,
+        notes: true,
+        findings: true,
+    };
+    let check = replace_check(pool.read(), everything).await.unwrap();
     apply_import(
         pool.write(),
         &bookmarks,
@@ -754,7 +762,7 @@ async fn an_import_that_replaces_everything_brings_back_no_old_id() {
             findings: &findings,
             enabled: None,
         }),
-        true,
+        ImportMode::Replace(&check),
         None,
     )
     .await

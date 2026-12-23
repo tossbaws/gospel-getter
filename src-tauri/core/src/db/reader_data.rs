@@ -8,6 +8,7 @@ use anyhow::Context;
 use serde::Serialize;
 use sqlx::{SqliteConnection, SqlitePool};
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, RandomState};
 
 use crate::db::findings::{all_findings_on, enabled_on, insert_findings, set_enabled_on};
 use crate::db::highlights::list_highlights_on;
@@ -276,6 +277,148 @@ pub async fn snapshot(pool: &SqlitePool) -> anyhow::Result<ReaderSnapshot> {
     })
 }
 
+/// Which of the reader's collections an import replaces: every bookmark
+/// always, and each other collection only when the file's format can hold
+/// it (`ValidatedImport`'s `highlights`, `notes` and `findings` being
+/// `Some`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replaceable {
+    pub highlights: bool,
+    pub notes: bool,
+    pub findings: bool,
+}
+
+/// Every record Replace would remove, as the reader's preview showed them:
+/// a digest of each collection it replaces, over every column of every row
+/// in order, so an addition, a removal, an edit or a swap of one record for
+/// another (the count unchanged) all change it. The key is new for each
+/// check, so no record can be written to collide with another on purpose.
+///
+/// The pending import's token pins the file, not the reader's data: a
+/// finding an agent saves (the CLI is another process) or anything else
+/// written between the preview and Import would otherwise be removed
+/// without the preview having named it. [`apply_import`] compares this
+/// with the database inside its write transaction, before it deletes
+/// anything, and refuses ([`ApplyImportError::Changed`]) if they differ.
+#[derive(Debug, Clone)]
+pub struct ReplaceCheck {
+    key: RandomState,
+    replaceable: Replaceable,
+    seen: Digests,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Digests {
+    bookmarks: u64,
+    highlights: Option<u64>,
+    notes: Option<u64>,
+    findings: Option<u64>,
+}
+
+/// A note's row, every column, as [`digests`] reads it.
+type NoteRow = (i64, i64, i64, i64, i64, String, String, String);
+
+/// An AI finding's row, every column, as [`digests`] reads it.
+type FindingRow = (i64, i64, i64, i64, i64, String, String, String);
+
+/// What `replaceable` covers on `conn`, digested with `key`.
+async fn digests(
+    conn: &mut SqliteConnection,
+    key: &RandomState,
+    replaceable: Replaceable,
+) -> anyhow::Result<Digests> {
+    let bookmarks: Vec<(i64, i64, i64, i64, i64, String)> = sqlx::query_as(
+        "SELECT id, book_id, chapter, verse_start, verse_end, created_at FROM bookmarks \
+         ORDER BY id",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .context("Failed to read bookmarks")?;
+    let highlights = if replaceable.highlights {
+        let rows: Vec<(i64, i64, i64, String, String, String)> = sqlx::query_as(
+            "SELECT book_id, chapter, verse, color, created_at, updated_at FROM highlights \
+             ORDER BY book_id, chapter, verse",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .context("Failed to read highlights")?;
+        Some(key.hash_one(&rows))
+    } else {
+        None
+    };
+    let notes = if replaceable.notes {
+        let rows: Vec<NoteRow> = sqlx::query_as(
+            "SELECT id, book_id, chapter, verse_start, verse_end, body, created_at, updated_at \
+             FROM notes ORDER BY id",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .context("Failed to read notes")?;
+        Some(key.hash_one(&rows))
+    } else {
+        None
+    };
+    let findings = if replaceable.findings {
+        let rows: Vec<FindingRow> = sqlx::query_as(
+            "SELECT id, book_id, chapter, verse_start, verse_end, agent, request, created_at \
+             FROM ai_findings ORDER BY id",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .context("Failed to read the AI findings")?;
+        Some(key.hash_one(&rows))
+    } else {
+        None
+    };
+    Ok(Digests {
+        bookmarks: key.hash_one(&bookmarks),
+        highlights,
+        notes,
+        findings,
+    })
+}
+
+/// What Replace would remove now, for a file that replaces `replaceable`,
+/// read in one read transaction (one moment of the database, as
+/// [`snapshot`] reads one). The preview reads this before its counts, so a
+/// write landing between the two can only make Import ask again needlessly,
+/// never let it remove something the preview didn't count.
+pub async fn replace_check(
+    pool: &SqlitePool,
+    replaceable: Replaceable,
+) -> anyhow::Result<ReplaceCheck> {
+    let key = RandomState::new();
+    let mut tx = pool
+        .begin()
+        .await
+        .context("Failed to start reading what replacing would remove")?;
+    let seen = digests(&mut tx, &key, replaceable).await?;
+    tx.commit()
+        .await
+        .context("Failed to finish reading what replacing would remove")?;
+    Ok(ReplaceCheck {
+        key,
+        replaceable,
+        seen,
+    })
+}
+
+impl ReplaceCheck {
+    /// Whether what Replace would remove on `conn` is still what was seen.
+    async fn holds_on(&self, conn: &mut SqliteConnection) -> anyhow::Result<bool> {
+        Ok(digests(conn, &self.key, self.replaceable).await? == self.seen)
+    }
+}
+
+/// Whether an import merges the file's records with the reader's, or
+/// replaces the reader's with them, checking first that those are still
+/// what the preview showed.
+#[derive(Debug, Clone, Copy)]
+pub enum ImportMode<'a> {
+    Merge,
+    Replace(&'a ReplaceCheck),
+}
+
 /// A format 4 file's AI findings and switch, to import.
 #[derive(Debug, Clone, Copy)]
 pub struct FindingsImport<'a> {
@@ -289,6 +432,9 @@ pub struct FindingsImport<'a> {
 pub enum ApplyImportError {
     /// The notes it would leave would go past a limit.
     NoteLimit(NoteLimit),
+    /// Replacing: what it would remove isn't what the preview showed
+    /// ([`ReplaceCheck`]); the reader is to be asked again.
+    Changed,
     Database(anyhow::Error),
 }
 
@@ -296,6 +442,10 @@ impl std::fmt::Display for ApplyImportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoteLimit(limit) => write!(f, "the import would go past a limit: {limit}"),
+            Self::Changed => write!(
+                f,
+                "the reader's data changed after the import was previewed"
+            ),
             Self::Database(e) => write!(f, "{e:#}"),
         }
     }
@@ -376,6 +526,11 @@ pub struct ImportCounts {
 /// one not already saved for its request; `replace` removes every finding
 /// first. Its switch, if the file has it, is set. `None` (a format 1 to 3
 /// file) leaves both untouched.
+///
+/// Replacing ([`ImportMode::Replace`]) first compares what it would remove
+/// with its [`ReplaceCheck`], inside the write transaction and so under the
+/// write lock: nothing can be written between that comparison and the
+/// deletes. If they differ nothing is changed ([`ApplyImportError::Changed`]).
 /// Before anything is written, the notes there would be afterwards are
 /// checked against `MAX_NOTES` and `MAX_TOTAL_NOTE_CHARS`; an import that
 /// would go past either changes nothing. `MAX_FINDINGS` isn't checked: it
@@ -387,9 +542,10 @@ pub async fn apply_import(
     highlights: Option<&[NewHighlight]>,
     notes: Option<&[NewNote]>,
     findings: Option<FindingsImport<'_>>,
-    replace: bool,
+    mode: ImportMode<'_>,
     position: Option<&NewPosition>,
 ) -> Result<ImportCounts, ApplyImportError> {
+    let replace = matches!(mode, ImportMode::Replace(_));
     // The app's checks gave every note 1 to MAX_NOTE_CHARS characters;
     // since schema 2 nothing after this would refuse one that hasn't.
     for note in notes.unwrap_or_default() {
@@ -404,6 +560,15 @@ pub async fn apply_import(
     let mut tx = crate::db::begin_write(writer)
         .await
         .context("Failed to start the import")?;
+    if let ImportMode::Replace(check) = mode
+        && !check.holds_on(&mut tx).await?
+    {
+        return Err(ApplyImportError::Changed);
+    }
+    // Between the check and the first delete: the tests stop here and try
+    // to write (`db::replace_check_tests`).
+    #[cfg(test)]
+    super::replace_check_tests::after_the_check().await;
 
     let adding_notes = match notes {
         Some(notes) => {

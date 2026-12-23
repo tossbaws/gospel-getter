@@ -31,6 +31,12 @@
 //! until "Remove my unsaved edits too" is ticked. A draft is never moved
 //! to another note, however alike their words: Add, Cancel or a failed
 //! import leave every draft as it was.
+//!
+//! Replace removes only what the preview showed: if the reader's data
+//! changed since (an agent saved a finding, say), the backend replaces
+//! nothing and answers with the file's preview as it is now, under a new
+//! token. The dialog shows it with the reader's choices as they were, says
+//! why, and waits for Import to be pressed again.
 
 use std::cell::Cell;
 
@@ -42,11 +48,22 @@ use web_sys::{KeyboardEvent, MouseEvent};
 
 use crate::bridge;
 use crate::dom;
-use crate::dto::{ApplyImportArgs, CancelImportArgs, ImportChoice, ImportPreview, ImportResult};
+use crate::dto::{ApplyImportArgs, ApplyOutcome, CancelImportArgs, ImportChoice, ImportPreview};
 use crate::import_text;
 use crate::ipc;
 use crate::note_text::{Draft, DraftPassage};
 use crate::page;
+
+/// The reader's choices in the dialog, kept when Replace asks again.
+#[derive(Debug, Clone, Copy)]
+struct Choices {
+    replace: bool,
+    position: bool,
+    prefs: bool,
+    /// The permission option's tick, if it was offered.
+    permission: Option<bool>,
+    drafts_tick: bool,
+}
 
 /// What the dialog shows: a preview to confirm, or why a file can't be
 /// imported.
@@ -201,6 +218,14 @@ impl Import {
     }
 
     fn show_preview(self, preview: ImportPreview, raw_prefs: JsValue) {
+        self.fill(preview, raw_prefs);
+        self.update_mode();
+        self.reveal(self.confirm);
+    }
+
+    /// The dialog's words and choices for `preview`, each choice as it
+    /// starts.
+    fn fill(self, preview: ImportPreview, raw_prefs: JsValue) {
         let prefs = Self::preferences_described(&preview);
         self.file_line.set(import_text::file_line(&preview));
         self.summary
@@ -245,8 +270,52 @@ impl Import {
         self.shown_preview.set(Some(preview.clone()));
         self.preview.set_value(Some((preview, raw_prefs)));
         self.shown.set(Shown::Preview);
+    }
+
+    fn checked(input: NodeRef<html::Input>) -> bool {
+        input.get().is_some_and(|i| i.checked())
+    }
+
+    /// The reader's choices as the dialog has them now.
+    fn choices(self) -> Choices {
+        let permission_offered = self
+            .preview
+            .with_value(|p| p.as_ref().and_then(|(p, _)| import_text::permission(p)))
+            .is_some();
+        Choices {
+            replace: Self::checked(self.replace),
+            position: Self::checked(self.position),
+            prefs: Self::checked(self.prefs),
+            permission: permission_offered.then(|| Self::checked(self.permission)),
+            drafts_tick: Self::checked(self.drafts_tick),
+        }
+    }
+
+    /// Replace asked again: `preview` (the same file's, now) in place of
+    /// the one shown, the reader's `choices` as they were (a permission
+    /// option offered only now starts as it always does), with why.
+    fn show_again(self, preview: ImportPreview, raw_prefs: JsValue, choices: Choices) {
+        self.fill(preview, raw_prefs);
+        let set = |input: NodeRef<html::Input>, on: bool| {
+            if let Some(input) = input.get() {
+                input.set_checked(on);
+            }
+        };
+        if choices.replace {
+            set(self.replace, true);
+        }
+        set(self.position, choices.position);
+        set(self.prefs, choices.prefs);
+        let offered = self
+            .preview
+            .with_value(|p| p.as_ref().and_then(|(p, _)| import_text::permission(p)))
+            .is_some();
+        if let (true, Some(ticked)) = (offered, choices.permission) {
+            set(self.permission, ticked);
+        }
+        set(self.drafts_tick, choices.drafts_tick);
         self.update_mode();
-        self.reveal(self.confirm);
+        self.error.set(import_text::CHANGED.to_string());
     }
 
     /// Shows the dialog, focus on `button` once it's there.
@@ -426,15 +495,38 @@ impl Import {
                 restore_position,
                 restore_findings_permission,
             };
-            let result = match ipc::args(&args) {
-                Ok(args) => ipc::invoke::<ImportResult>("apply_import", args).await,
+            let answer = match ipc::args(&args) {
+                Ok(args) => ipc::invoke_value("apply_import", args).await,
                 Err(e) => Err(e),
             };
+            let result = answer.and_then(|answer| {
+                let raw_prefs = js_sys::Reflect::get(&answer, &JsValue::from_str("preview"))
+                    .and_then(|preview| {
+                        js_sys::Reflect::get(&preview, &JsValue::from_str("preferences"))
+                    })
+                    .unwrap_or(JsValue::UNDEFINED);
+                serde_wasm_bindgen::from_value::<ApplyOutcome>(answer)
+                    .map(|outcome| (outcome, raw_prefs))
+                    .map_err(|e| JsValue::from(e.to_string()))
+            });
             if !self.owns(token) {
                 return;
             }
             let result = match result {
-                Ok(result) => result,
+                Ok((ApplyOutcome::Done(result), _)) => result,
+                Ok((ApplyOutcome::Changed { preview: fresh }, raw_prefs)) => {
+                    let choices = self.choices();
+                    let fresh_token = fresh.token;
+                    self.show_again(*fresh, raw_prefs, choices);
+                    self.confirming.set(false);
+                    tick().await;
+                    if self.owns(fresh_token)
+                        && let Some(confirm) = self.confirm.get()
+                    {
+                        let _ = confirm.focus();
+                    }
+                    return;
+                }
                 Err(e) => {
                     // All or nothing: nothing changed; the preview stays
                     // open to try again or cancel, focus on Import.

@@ -12,7 +12,10 @@ use super::{
     write_atomically, write_new_atomically,
 };
 use crate::db::notes::grouped;
-use crate::db::reader_data::{ApplyImportError, FindingsImport, ImportCounts, ReaderSnapshot};
+use crate::db::reader_data::{
+    ApplyImportError, FindingsImport, ImportCounts, ImportMode, ReaderSnapshot, ReplaceCheck,
+    Replaceable,
+};
 use crate::db::{self, NoteLimit};
 use crate::passage_reference::passage_reference;
 use crate::reader_data::{
@@ -22,10 +25,13 @@ use crate::reader_data::{
 
 /// An import the reader is previewing: the file, already validated against
 /// this install, waiting for them to confirm. Applying it uses exactly what
-/// was previewed, even if the file has changed on disk since.
+/// was previewed, even if the file has changed on disk since; replacing
+/// removes only what the preview showed (`check`).
 pub struct PendingImport {
     token: u64,
+    file_name: String,
     import: ValidatedImport,
+    check: ReplaceCheck,
 }
 
 #[derive(Debug, Serialize)]
@@ -185,6 +191,16 @@ pub enum ImportChoice {
     },
     /// Valid; here's what it would do. Nothing has been changed yet.
     Ready { preview: Box<ImportPreviewDto> },
+}
+
+/// What Import came to: done, or (replacing) not done because what it
+/// would remove changed after the preview, with the preview as it is now,
+/// under a new token, to ask the reader again (`apply_pending_import`).
+#[derive(Debug, Serialize)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+pub enum ApplyImportOutcome {
+    Done(Box<ImportResultDto>),
+    Changed { preview: Box<ImportPreviewDto> },
 }
 
 /// What a confirmed import did.
@@ -479,7 +495,29 @@ pub async fn prepare_import(state: &AppState, path: &Path) -> anyhow::Result<Imp
             });
         }
     };
+    Ok(ImportChoice::Ready {
+        preview: preview_import(state, file_name, import).await?,
+    })
+}
 
+/// What importing the validated `import` would do now, which becomes the
+/// pending import under a new token (any other pending import, and its
+/// token, no longer applies). What replacing would remove is read first
+/// (`replace_check`), then the counts: a write landing between the two can
+/// only make Import ask again needlessly, never miss one.
+async fn preview_import(
+    state: &AppState,
+    file_name: String,
+    import: ValidatedImport,
+) -> anyhow::Result<Box<ImportPreviewDto>> {
+    let check = state
+        .store
+        .replace_check(Replaceable {
+            highlights: import.highlights.is_some(),
+            notes: import.notes.is_some(),
+            findings: import.findings.is_some(),
+        })
+        .await?;
     let existing = state.store.bookmark_coordinates().await?;
     let new_bookmarks = import
         .bookmarks
@@ -500,7 +538,7 @@ pub async fn prepare_import(state: &AppState, path: &Path) -> anyhow::Result<Imp
     let new_findings = reader_data::new_findings(file_findings, &stored_findings);
     let preview = ImportPreviewDto {
         token: state.next_import_token.fetch_add(1, Ordering::Relaxed),
-        file_name,
+        file_name: file_name.clone(),
         exported_at: import.exported_at.clone(),
         app_version: import.app_version.clone(),
         bookmarks_in_file: import.bookmarks.len(),
@@ -542,11 +580,11 @@ pub async fn prepare_import(state: &AppState, path: &Path) -> anyhow::Result<Imp
     };
     *lock(&state.pending_import) = Some(PendingImport {
         token: preview.token,
+        file_name,
         import,
+        check,
     });
-    Ok(ImportChoice::Ready {
-        preview: Box::new(preview),
-    })
+    Ok(Box::new(preview))
 }
 
 /// Apply the pending import the reader previewed (`token`), in one
@@ -558,16 +596,26 @@ pub async fn prepare_import(state: &AppState, path: &Path) -> anyhow::Result<Imp
 /// touched, merging or replacing, whatever the file says. Display
 /// preferences live in the webview and are applied there, after this
 /// succeeds.
+///
+/// Replacing removes only what the preview showed: if any of it changed
+/// since (an agent saved a finding, say), nothing is changed and the
+/// answer is the file's preview as it is now, under a new token, for the
+/// reader to look at and confirm again. Merging removes nothing, so it
+/// never asks again. No lock is held while the reader decides.
 pub async fn apply_pending_import(
     state: &AppState,
     token: u64,
     replace: bool,
     restore_position: bool,
     restore_findings_permission: bool,
-) -> Result<ImportResultDto, String> {
+) -> Result<ApplyImportOutcome, String> {
     // Cloned out so the lock isn't held across the database work.
-    let import = match lock(&state.pending_import).as_ref() {
-        Some(pending) if pending.token == token => pending.import.clone(),
+    let (file_name, import, check) = match lock(&state.pending_import).as_ref() {
+        Some(pending) if pending.token == token => (
+            pending.file_name.clone(),
+            pending.import.clone(),
+            pending.check.clone(),
+        ),
         _ => {
             return Err(
                 "That import is no longer waiting to be confirmed. Choose the file again."
@@ -591,19 +639,31 @@ pub async fn apply_pending_import(
                 findings,
                 enabled: findings_permission,
             }),
-            replace,
+            if replace {
+                ImportMode::Replace(&check)
+            } else {
+                ImportMode::Merge
+            },
             position,
         )
-        .await
-        .map_err(|e| match e {
-            ApplyImportError::NoteLimit(limit) => import_limit_message(limit),
-            ApplyImportError::Database(e) => {
-                tracing::error!("Import failed: {e:#}");
-                "The import failed, so nothing was changed.".to_string()
-            }
-        })?;
+        .await;
+    let counts = match counts {
+        Ok(counts) => counts,
+        Err(ApplyImportError::Changed) => {
+            let preview = preview_import(state, file_name, import)
+                .await
+                .context("Failed to preview the import again")
+                .map_err(failed("The import failed, so nothing was changed."))?;
+            return Ok(ApplyImportOutcome::Changed { preview });
+        }
+        Err(ApplyImportError::NoteLimit(limit)) => return Err(import_limit_message(limit)),
+        Err(ApplyImportError::Database(e)) => {
+            tracing::error!("Import failed: {e:#}");
+            return Err("The import failed, so nothing was changed.".to_string());
+        }
+    };
     discard_pending_import(state, token);
-    Ok(ImportResultDto {
+    Ok(ApplyImportOutcome::Done(Box::new(ImportResultDto {
         counts,
         findings_permission,
         findings_tidied: import
@@ -611,7 +671,7 @@ pub async fn apply_pending_import(
             .as_ref()
             .map_or(0, |_| import.findings_tidied),
         position: position.map(PositionPreviewDto::from),
-    })
+    })))
 }
 
 /// Why an import that would go past a limit on notes was refused.
@@ -708,7 +768,7 @@ pub async fn apply_import(
     replace: bool,
     restore_position: bool,
     restore_findings_permission: bool,
-) -> Result<ImportResultDto, String> {
+) -> Result<ApplyImportOutcome, String> {
     apply_pending_import(
         &state,
         token,

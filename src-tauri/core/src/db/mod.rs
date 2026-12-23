@@ -46,6 +46,8 @@ mod path_tests;
 #[cfg(test)]
 mod read_only_tests;
 #[cfg(test)]
+mod replace_check_tests;
+#[cfg(test)]
 mod search_tests;
 #[cfg(test)]
 mod snapshot_tests;

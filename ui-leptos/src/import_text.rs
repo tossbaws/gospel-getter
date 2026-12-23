@@ -442,6 +442,11 @@ pub fn preferences_part(applied: Result<bool, String>) -> String {
     }
 }
 
+/// Said when Replace found the reader's data changed after the preview
+/// (an agent saved a finding, say), so it replaced nothing and the dialog
+/// shows what importing would do now.
+pub const CHANGED: &str = "Your data changed while this was open, so nothing was replaced. This is what importing would do now: check it, then press the button again.";
+
 /// How many passages the unsaved-edits warning names before "and N more".
 const NAMED_PASSAGES: usize = 3;
 
@@ -930,5 +935,14 @@ mod tests {
         assert_eq!(drafts_go_to("John 3:16"), "Cancel and go to John 3:16");
         assert_eq!(drafts_tick(1), "Remove my unsaved edit too");
         assert_eq!(drafts_tick(2), "Remove my unsaved edits too");
+    }
+
+    /// What the dialog says when Replace asks again.
+    #[test]
+    fn replace_asking_again_says_nothing_was_replaced() {
+        assert_eq!(
+            CHANGED,
+            "Your data changed while this was open, so nothing was replaced. This is what importing would do now: check it, then press the button again."
+        );
     }
 }

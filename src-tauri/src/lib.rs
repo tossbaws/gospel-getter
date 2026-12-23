@@ -841,6 +841,7 @@ mod ipc_tests {
             }),
         )
         .unwrap();
+        assert_eq!(result["outcome"], "done");
         assert_eq!(result["added"], 1);
         assert_eq!(result["findingsPermission"], Value::Null);
         assert_eq!(result["position"]["reference"], "Psalms 23 (WEB)");

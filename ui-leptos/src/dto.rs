@@ -12,8 +12,8 @@
 //! - The import's answers, whose counts are `u64` here and `usize` there,
 //!   and which hold a `PositionPreview`: `ImportResult` (whose counts are
 //!   the backend's `ImportCounts`, flattened), and `ImportPreview` (so
-//!   `ImportChoice`), which also leaves out `skippedPreferences` and holds
-//!   `Preferences`.
+//!   `ImportChoice` and `ApplyOutcome`), which also leaves out
+//!   `skippedPreferences` and holds `Preferences`.
 //! - Dates as `YYYY-MM-DD` strings where the backend has `NaiveDate`s:
 //!   `DaySpan`, `DatePresets` (so `ExportOptions`) and `Filter` (which also
 //!   has no `deny_unknown_fields` and no defaults here).
@@ -228,6 +228,16 @@ pub struct ApplyImportArgs {
 #[derive(Debug, Serialize)]
 pub struct CancelImportArgs {
     pub token: u64,
+}
+
+/// What Import came to (`commands::ApplyImportOutcome`): done, or not done
+/// because what replacing would remove changed after the preview, with the
+/// preview as it is now (under a new token) to ask again.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+pub enum ApplyOutcome {
+    Done(ImportResult),
+    Changed { preview: Box<ImportPreview> },
 }
 
 /// What a confirmed import did (`commands::ImportResultDto`).

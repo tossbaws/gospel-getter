@@ -642,3 +642,52 @@ test('a file that can’t hold notes never warns of unsaved edits', async () => 
         assert.deepEqual(draftsHere(app), [[`note:${note.id}`, 'Unsaved.']]);
     });
 });
+
+// ---- Replace removes only what the preview showed. A finding an
+// agent saves after the preview (the CLI is another process) makes Replace
+// change nothing and show the preview as it is now, naming it, with the
+// reader's choices as they were; pressed again, it replaces. Add, which
+// removes nothing, never asks again.
+
+const CHANGED = 'Your data changed while this was open, so nothing was replaced. This is what importing would do now: check it, then press the button again.';
+
+test('a finding saved after the preview: Replace removes nothing, names it, and a second press replaces', () =>
+    withApp({}, async (app) => {
+        await preview(app, v4({ reading_position: { translation: 'web', book: 19, chapter: 23 } }));
+        await chooseNow(app, 'replace');
+        assert.equal(el(app, 'import-confirm').textContent, 'Replace bookmarks, highlights and notes and import');
+        assert.doesNotMatch(el(app, 'import-replace-warning').textContent, /AI finding/);
+        el(app, 'import-position').click();
+        await settle();
+        assert.equal(el(app, 'import-position').checked, false, 'the reader unticked the position');
+
+        await saveFindings('light', [19]);
+        const before = app.calls.length;
+        app.click(el(app, 'import-confirm'));
+        await app.idle(before, 'apply_import');
+        await settle();
+        assert.ok(overlayOpen(app), 'still open: asked again');
+        assert.equal(el(app, 'import-error').textContent, CHANGED);
+        assert.deepEqual(await findingsHere(), ['light 19'], 'nothing removed');
+        assert.equal(el(app, 'import-confirm').textContent, 'Replace bookmarks, highlights, notes and AI findings and import');
+        assert.match(el(app, 'import-replace-warning').textContent, /1 AI finding/, 'the warning now names it');
+        assert.equal(app.document.querySelector('input[name="import-mode"][value="replace"]').checked, true, 'Replace still chosen');
+        assert.equal(el(app, 'import-position').checked, false, 'the position as the reader left it');
+        assert.equal(el(app, 'import-confirm').disabled, false);
+        assert.equal(app.document.activeElement, el(app, 'import-confirm'), 'focus on the button, to press again');
+
+        const args = await confirm(app);
+        assert.equal(args.replace, true);
+        assert.equal(args.restorePosition, false);
+        assert.deepEqual(await findingsHere(), ['love 16', 'love 17'], 'replaced, as the dialog said');
+        assert.match(app.notice(), /Replaced 1 AI finding with the file’s 2 AI findings\./);
+    }));
+
+test('Add never asks again, and keeps a finding saved after the preview', () =>
+    withApp({}, async (app) => {
+        await preview(app, v4());
+        await saveFindings('light', [19]);
+        const args = await confirm(app);
+        assert.equal(args.replace, false);
+        assert.deepEqual(await findingsHere(), ['light 19', 'love 16', 'love 17']);
+    }));

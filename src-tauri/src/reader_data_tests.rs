@@ -6,8 +6,8 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 use crate::commands::{
-    self, AppState, ExportOutcome, ImportChoice, ImportResultDto, build_reader_data,
-    prepare_import, save_reader_data,
+    self, AppState, ApplyImportOutcome, ExportOutcome, ImportChoice, ImportResultDto,
+    build_reader_data, prepare_import, save_reader_data,
 };
 use crate::db::Passage;
 use crate::db::test_support::{
@@ -86,9 +86,34 @@ async fn preview(state: &AppState, path: &Path) -> commands::ImportPreviewDto {
     }
 }
 
+/// `apply_pending_import`, done (or failed): nothing here changes the
+/// reader's data between the preview and Import, which would ask again.
+async fn apply_done(
+    state: &AppState,
+    token: u64,
+    replace: bool,
+    restore_position: bool,
+    restore_findings_permission: bool,
+) -> Result<ImportResultDto, String> {
+    match commands::apply_pending_import(
+        state,
+        token,
+        replace,
+        restore_position,
+        restore_findings_permission,
+    )
+    .await?
+    {
+        ApplyImportOutcome::Done(result) => Ok(*result),
+        ApplyImportOutcome::Changed { preview } => {
+            panic!("nothing changed after the preview, but it asked again: {preview:?}")
+        }
+    }
+}
+
 async fn import(state: &AppState, path: &Path, replace: bool) -> ImportResultDto {
     let p = preview(state, path).await;
-    commands::apply_pending_import(state, p.token, replace, true, false)
+    apply_done(state, p.token, replace, true, false)
         .await
         .unwrap()
 }
@@ -184,9 +209,7 @@ async fn export_round_trips_into_a_fresh_install() {
     assert_eq!(p.preferences, matrix_prefs());
     assert_eq!(p.position.as_ref().unwrap().reference, "Romans 8 (WEB)");
     assert_eq!(p.sample[0], "John 3:16\u{2013}18");
-    let result = commands::apply_pending_import(&b, p.token, false, true, false)
-        .await
-        .unwrap();
+    let result = apply_done(&b, p.token, false, true, false).await.unwrap();
     assert_eq!(
         (
             result.counts.added,
@@ -229,7 +252,7 @@ async fn merge_deduplicates_keeps_dates_and_reimporting_changes_nothing() {
         ),
         (3, 1, 2, 1)
     );
-    let first = commands::apply_pending_import(&state, p.token, false, true, false)
+    let first = apply_done(&state, p.token, false, true, false)
         .await
         .unwrap();
     assert_eq!(
@@ -293,7 +316,7 @@ async fn replace_swaps_bookmarks_and_an_earlier_export_undoes_it() {
         p.current_bookmarks, 3,
         "the preview says what replacing removes"
     );
-    let result = commands::apply_pending_import(&state, p.token, true, true, false)
+    let result = apply_done(&state, p.token, true, true, false)
         .await
         .unwrap();
     assert_eq!((result.counts.added, result.counts.removed), (1, 3));
@@ -324,7 +347,7 @@ async fn restoring_the_position_is_optional() {
     )
     .unwrap();
     let p = preview(&state, &path).await;
-    let result = commands::apply_pending_import(&state, p.token, false, false, false)
+    let result = apply_done(&state, p.token, false, false, false)
         .await
         .unwrap();
     assert!(result.position.is_none());
@@ -379,7 +402,7 @@ async fn restoring_a_backups_position_forgets_the_verse() {
             .await
             .unwrap();
         let p = preview(&state, &path).await;
-        commands::apply_pending_import(&state, p.token, false, restore, false)
+        apply_done(&state, p.token, false, restore, false)
             .await
             .unwrap();
         let home = commands::home(&state).await;
@@ -432,7 +455,7 @@ async fn unknown_preferences_are_skipped_and_everything_else_imports() {
             ..Preferences::default()
         }
     );
-    let result = commands::apply_pending_import(&state, p.token, false, true, false)
+    let result = apply_done(&state, p.token, false, true, false)
         .await
         .unwrap();
     assert_eq!(result.counts.added, 1);
@@ -633,7 +656,7 @@ async fn an_empty_export_imports_cleanly() {
 
     let p = preview(&state, &path).await;
     assert_eq!((p.bookmarks_in_file, p.position.is_none()), (0, true));
-    let result = commands::apply_pending_import(&state, p.token, false, true, false)
+    let result = apply_done(&state, p.token, false, true, false)
         .await
         .unwrap();
     assert_eq!((result.counts.added, result.counts.removed), (0, 0));
@@ -676,7 +699,7 @@ async fn a_failed_import_rolls_back_completely() {
     .unwrap();
 
     let p = preview(&state, &path).await;
-    let error = commands::apply_pending_import(&state, p.token, true, true, false)
+    let error = apply_done(&state, p.token, true, true, false)
         .await
         .unwrap_err();
     assert_eq!(error, "The import failed, so nothing was changed.");
@@ -688,7 +711,7 @@ async fn a_failed_import_rolls_back_completely() {
         .execute(pool.write().pool())
         .await
         .unwrap();
-    let retry = commands::apply_pending_import(&state, p.token, true, true, false)
+    let retry = apply_done(&state, p.token, true, true, false)
         .await
         .unwrap();
     assert_eq!((retry.counts.added, retry.counts.removed), (2, 2));
@@ -782,7 +805,7 @@ async fn only_the_previewed_import_can_be_applied() {
     assert_ne!(first.token, second.token);
     // Choosing another file replaced the first preview.
     assert!(
-        commands::apply_pending_import(&state, first.token, false, true, false)
+        apply_done(&state, first.token, false, true, false)
             .await
             .unwrap_err()
             .contains("no longer waiting")
@@ -793,7 +816,7 @@ async fn only_the_previewed_import_can_be_applied() {
     // Cancelling discards it.
     commands::discard_pending_import(&state, second.token);
     assert!(
-        commands::apply_pending_import(&state, second.token, false, true, false)
+        apply_done(&state, second.token, false, true, false)
             .await
             .is_err()
     );
@@ -809,13 +832,13 @@ async fn only_the_previewed_import_can_be_applied() {
     .unwrap();
     let third = preview(&state, &path).await;
     std::fs::write(&path, "garbage").unwrap();
-    let result = commands::apply_pending_import(&state, third.token, false, true, false)
+    let result = apply_done(&state, third.token, false, true, false)
         .await
         .unwrap();
     assert_eq!(result.counts.added, 1);
     // Applied once; the same token can't be applied twice.
     assert!(
-        commands::apply_pending_import(&state, third.token, false, true, false)
+        apply_done(&state, third.token, false, true, false)
             .await
             .is_err()
     );
@@ -1123,9 +1146,7 @@ async fn highlights_round_trip_in_a_format_2_export() {
         ),
         (5, 5, 0, 0)
     );
-    let result = commands::apply_pending_import(&b, p.token, false, true, false)
-        .await
-        .unwrap();
+    let result = apply_done(&b, p.token, false, true, false).await.unwrap();
     assert_eq!(
         (
             result.counts.highlights_added,
@@ -1167,7 +1188,7 @@ async fn merging_highlights_keeps_the_readers_colors_and_reimporting_changes_not
         ),
         (3, 1, 2, 1, 1)
     );
-    let first = commands::apply_pending_import(&state, p.token, false, true, false)
+    let first = apply_done(&state, p.token, false, true, false)
         .await
         .unwrap();
     assert_eq!(
@@ -1232,7 +1253,7 @@ async fn replace_swaps_highlights_for_format_2_but_format_1_leaves_them_alone() 
     let p = preview(&state, &v1).await;
     assert!(!p.has_highlights);
     assert_eq!((p.highlights_in_file, p.new_highlights), (0, 0));
-    let result = commands::apply_pending_import(&state, p.token, true, true, false)
+    let result = apply_done(&state, p.token, true, true, false)
         .await
         .unwrap();
     assert_eq!(
@@ -1260,7 +1281,7 @@ async fn replace_swaps_highlights_for_format_2_but_format_1_leaves_them_alone() 
         p.current_highlights, 3,
         "the preview says what replacing removes"
     );
-    let result = commands::apply_pending_import(&state, p.token, true, true, false)
+    let result = apply_done(&state, p.token, true, true, false)
         .await
         .unwrap();
     assert_eq!(
@@ -1408,7 +1429,7 @@ async fn a_failed_highlight_import_rolls_back_bookmarks_too() {
     .unwrap();
 
     let p = preview(&state, &path).await;
-    let error = commands::apply_pending_import(&state, p.token, true, true, false)
+    let error = apply_done(&state, p.token, true, true, false)
         .await
         .unwrap_err();
     assert_eq!(error, "The import failed, so nothing was changed.");
@@ -1555,9 +1576,7 @@ async fn notes_round_trip_in_a_format_3_export() {
         // the reader's.
         (4, 0, 4, 0, 0)
     );
-    let result = commands::apply_pending_import(&b, p.token, false, true, false)
-        .await
-        .unwrap();
+    let result = apply_done(&b, p.token, false, true, false).await.unwrap();
     assert_eq!(
         (
             result.counts.notes_added,
@@ -1605,7 +1624,7 @@ async fn merging_notes_skips_ones_already_here_and_reimporting_changes_nothing()
         ),
         (4, 1, 3, 1, 1)
     );
-    let first = commands::apply_pending_import(&state, p.token, false, true, false)
+    let first = apply_done(&state, p.token, false, true, false)
         .await
         .unwrap();
     assert_eq!(
@@ -1683,9 +1702,7 @@ async fn notes_with_the_same_text_on_one_passage_all_restore() {
         ),
         (4, 0, 4, 0, 0)
     );
-    let result = commands::apply_pending_import(&b, p.token, false, true, false)
-        .await
-        .unwrap();
+    let result = apply_done(&b, p.token, false, true, false).await.unwrap();
     assert_eq!(
         (
             result.counts.notes_added,
@@ -1707,9 +1724,7 @@ async fn notes_with_the_same_text_on_one_passage_all_restore() {
         ),
         (4, 0, 0, 4, 4)
     );
-    let result = commands::apply_pending_import(&a, p.token, true, true, false)
-        .await
-        .unwrap();
+    let result = apply_done(&a, p.token, true, true, false).await.unwrap();
     assert_eq!(
         (result.counts.notes_added, result.counts.notes_removed),
         (4, 4)
@@ -1765,9 +1780,7 @@ async fn merging_adds_the_copies_not_here_yet_and_merging_again_adds_nothing() {
         // October 2 and the second "Same instant." are new.
         (4, 0, 2, 2, 4)
     );
-    let first = commands::apply_pending_import(&b, p.token, false, true, false)
-        .await
-        .unwrap();
+    let first = apply_done(&b, p.token, false, true, false).await.unwrap();
     assert_eq!(
         (first.counts.notes_added, first.counts.notes_already_present),
         (2, 2)
@@ -1796,9 +1809,7 @@ async fn merging_adds_the_copies_not_here_yet_and_merging_again_adds_nothing() {
         (p.new_notes, p.notes_already_present, p.current_notes),
         (0, 4, 6)
     );
-    let again = commands::apply_pending_import(&b, p.token, false, true, false)
-        .await
-        .unwrap();
+    let again = apply_done(&b, p.token, false, true, false).await.unwrap();
     assert_eq!(
         (again.counts.notes_added, again.counts.notes_already_present),
         (0, 4)
@@ -1838,7 +1849,7 @@ async fn notes_without_dates_match_by_passage_and_text_as_before() {
         // "Undated." the dated one; "Here already." is.
         (3, 2, 2, 1, 1)
     );
-    let first = commands::apply_pending_import(&state, p.token, false, true, false)
+    let first = apply_done(&state, p.token, false, true, false)
         .await
         .unwrap();
     assert_eq!(
@@ -1903,7 +1914,7 @@ async fn replace_swaps_notes_for_format_3_but_formats_1_and_2_leave_them_alone()
         let p = preview(&state, path).await;
         assert!(!p.has_notes);
         assert_eq!((p.notes_in_file, p.new_notes, p.current_notes), (0, 0, 2));
-        let result = commands::apply_pending_import(&state, p.token, true, true, false)
+        let result = apply_done(&state, p.token, true, true, false)
             .await
             .unwrap();
         assert_eq!(
@@ -1938,7 +1949,7 @@ async fn replace_swaps_notes_for_format_3_but_formats_1_and_2_leave_them_alone()
         p.current_notes, 2,
         "the preview says what replacing removes"
     );
-    let result = commands::apply_pending_import(&state, p.token, true, true, false)
+    let result = apply_done(&state, p.token, true, true, false)
         .await
         .unwrap();
     assert_eq!(
@@ -2108,7 +2119,7 @@ async fn a_failed_note_import_rolls_back_everything() {
     .unwrap();
 
     let p = preview(&state, &path).await;
-    let error = commands::apply_pending_import(&state, p.token, true, true, false)
+    let error = apply_done(&state, p.token, true, true, false)
         .await
         .unwrap_err();
     assert_eq!(error, "The import failed, so nothing was changed.");
@@ -2149,7 +2160,7 @@ async fn an_import_that_would_pass_a_note_limit_changes_nothing() {
     )
     .unwrap();
     let p = preview(&state, &path).await;
-    let error = commands::apply_pending_import(&state, p.token, false, true, false)
+    let error = apply_done(&state, p.token, false, true, false)
         .await
         .unwrap_err();
     assert_eq!(
@@ -2188,7 +2199,7 @@ async fn an_import_that_would_pass_a_note_limit_changes_nothing() {
     )
     .unwrap();
     let p = preview(&state, &path).await;
-    let error = commands::apply_pending_import(&state, p.token, false, true, false)
+    let error = apply_done(&state, p.token, false, true, false)
         .await
         .unwrap_err();
     assert_eq!(
@@ -2265,9 +2276,7 @@ async fn an_export_at_both_note_limits_imports_again() {
     let (_db_b, b) = app("rd_notes_limits_import").await;
     let p = preview(&b, &path).await;
     assert_eq!((p.notes_in_file, p.new_notes), (MAX_NOTES, MAX_NOTES));
-    let result = commands::apply_pending_import(&b, p.token, true, true, false)
-        .await
-        .unwrap();
+    let result = apply_done(&b, p.token, true, true, false).await.unwrap();
     assert_eq!(result.counts.notes_added, MAX_NOTES);
     assert_eq!(note_rows(&b).await, before);
 }
@@ -2418,9 +2427,7 @@ async fn an_export_of_more_than_10000_bookmarks_imports_again() {
         (p.bookmarks_in_file, p.new_bookmarks, p.duplicates_in_file),
         (10_001, 10_001, 0)
     );
-    let result = commands::apply_pending_import(&b, p.token, false, true, false)
-        .await
-        .unwrap();
+    let result = apply_done(&b, p.token, false, true, false).await.unwrap();
     assert_eq!(
         (result.counts.added, result.counts.already_present),
         (10_001, 0)
@@ -2639,9 +2646,7 @@ async fn findings_and_the_switch_round_trip_and_older_files_leave_them_alone() {
         (Some(true), false)
     );
     // The reader asks for the file's switch too.
-    let done = commands::apply_pending_import(&b, p.token, false, true, true)
-        .await
-        .unwrap();
+    let done = apply_done(&b, p.token, false, true, true).await.unwrap();
     assert_eq!(
         (
             done.counts.findings_added,
@@ -2715,7 +2720,7 @@ async fn a_backup_made_with_saving_off_turns_it_off_again() {
     let p = preview(&state, &path).await;
     assert_eq!(p.ai_findings_enabled, Some(false));
     // Restored with the reader's tick to set the switch as the file has it.
-    let restored = commands::apply_pending_import(&state, p.token, false, true, true)
+    let restored = apply_done(&state, p.token, false, true, true)
         .await
         .unwrap();
     assert_eq!(restored.findings_permission, Some(false));
@@ -2745,7 +2750,7 @@ async fn a_format_4_file_without_the_switch_leaves_it_as_it_is() {
                 let p = preview(&state, &path).await;
                 assert!(p.has_findings);
                 assert_eq!(p.ai_findings_enabled, None);
-                let done = commands::apply_pending_import(&state, p.token, replace, true, asked)
+                let done = apply_done(&state, p.token, replace, true, asked)
                     .await
                     .unwrap();
                 assert_eq!(done.findings_permission, None);
@@ -2784,7 +2789,7 @@ async fn the_files_switch_is_set_only_when_the_reader_asks() {
                 (p.ai_findings_enabled, p.current_ai_findings_enabled),
                 (Some(on), !on)
             );
-            let left = commands::apply_pending_import(&state, p.token, replace, true, false)
+            let left = apply_done(&state, p.token, replace, true, false)
                 .await
                 .unwrap();
             assert_eq!(left.findings_permission, None);
@@ -2794,7 +2799,7 @@ async fn the_files_switch_is_set_only_when_the_reader_asks() {
                 "not asked: file {on}, replace {replace}"
             );
             let p = preview(&state, &path).await;
-            let set = commands::apply_pending_import(&state, p.token, replace, true, true)
+            let set = apply_done(&state, p.token, replace, true, true)
                 .await
                 .unwrap();
             assert_eq!(set.findings_permission, Some(on));
@@ -2812,9 +2817,7 @@ async fn the_files_switch_is_set_only_when_the_reader_asks() {
     std::fs::write(&v3, v3_file_with("")).unwrap();
     let p = preview(&state, &v3).await;
     assert_eq!(p.ai_findings_enabled, None);
-    let done = commands::apply_pending_import(&state, p.token, true, true, true)
-        .await
-        .unwrap();
+    let done = apply_done(&state, p.token, true, true, true).await.unwrap();
     assert_eq!(done.findings_permission, None);
     assert!(commands::findings_switch(&state).await.unwrap());
 }
@@ -2843,7 +2846,7 @@ async fn the_preview_counts_the_findings_merging_adds() {
         ),
         (4, 2, 2, 1)
     );
-    let done = commands::apply_pending_import(&state, p.token, false, true, false)
+    let done = apply_done(&state, p.token, false, true, false)
         .await
         .unwrap();
     assert_eq!(
@@ -3131,7 +3134,7 @@ async fn a_backup_with_findings_an_older_rule_saved_always_restores() {
             (p.findings_in_file, p.new_findings, p.notes_in_file),
             (OLD_RULE_REQUESTS.len(), OLD_RULE_REQUESTS.len(), 1)
         );
-        let result = commands::apply_pending_import(&other, p.token, replace, true, false)
+        let result = apply_done(&other, p.token, replace, true, false)
             .await
             .unwrap();
         assert_eq!(
@@ -3406,9 +3409,7 @@ async fn records_on_verses_the_kjv_numbered_until_2_29_2_still_import() {
     .unwrap();
     let p = preview(&a, &path).await;
     assert_eq!((p.bookmarks_in_file, p.new_bookmarks), (2, 2));
-    let result = commands::apply_pending_import(&a, p.token, false, true, false)
-        .await
-        .unwrap();
+    let result = apply_done(&a, p.token, false, true, false).await.unwrap();
     assert_eq!(result.counts.added, 2);
     // A highlight and a note on the other two, saved again as an undo would.
     commands::highlight_passage(&a, 66, 12, 18, 18, "pink")
@@ -3440,9 +3441,7 @@ async fn records_on_verses_the_kjv_numbered_until_2_29_2_still_import() {
     assert_eq!((bookmarks, highlights, notes), (2, 1, 1));
     let (_db_b, b) = app("rd_retired_b").await;
     let p = preview(&b, &out).await;
-    let result = commands::apply_pending_import(&b, p.token, false, true, false)
-        .await
-        .unwrap();
+    let result = apply_done(&b, p.token, false, true, false).await.unwrap();
     assert_eq!(
         (
             result.counts.added,
@@ -3458,5 +3457,98 @@ async fn records_on_verses_the_kjv_numbered_until_2_29_2_still_import() {
             note_rows(&b).await
         ),
         before
+    );
+}
+
+/// A finding an agent saves (the CLI is another process) after the
+/// preview isn't removed by Replace unseen: nothing changes, and the answer
+/// is the file's preview as it is now, naming it, under a new token (the
+/// old one no longer applies). Confirmed again, Replace goes ahead.
+/// Merging, which removes nothing, never asks again.
+#[tokio::test]
+async fn replace_asks_again_when_what_it_removes_changed_after_the_preview() {
+    let (db, state) = app("rd_replace_changed").await;
+    let path = file(&db, "findings.json");
+    std::fs::write(&path, v4_file_with_findings(2)).unwrap();
+    let saved_after_the_preview = || crate::db::NewFinding {
+        passage: Passage {
+            book_id: 43,
+            chapter: 3,
+            verse_start: 16,
+            verse_end: 16,
+        },
+        agent: "Claude".to_string(),
+        request: "love".to_string(),
+        created_at: None,
+    };
+
+    let p = preview(&state, &path).await;
+    assert_eq!(p.current_findings, 0);
+    state
+        .store
+        .add_findings(&[saved_after_the_preview()])
+        .await
+        .unwrap();
+    let outcome = commands::apply_pending_import(&state, p.token, true, true, false)
+        .await
+        .unwrap();
+    let ApplyImportOutcome::Changed { preview: again } = outcome else {
+        panic!("expected to ask again, got {outcome:?}");
+    };
+    assert_eq!(again.current_findings, 1, "the new finding is named");
+    assert_eq!(again.findings_in_file, 2);
+    assert_ne!(again.token, p.token);
+    let requests = |state: &AppState| {
+        let store = state.store.clone();
+        async move {
+            let mut r: Vec<String> = store
+                .findings()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|f| f.request)
+                .collect();
+            r.sort();
+            r
+        }
+    };
+    assert_eq!(requests(&state).await, ["love"], "nothing removed");
+    assert!(
+        commands::apply_pending_import(&state, p.token, true, true, false)
+            .await
+            .unwrap_err()
+            .contains("no longer waiting"),
+        "the old token no longer applies"
+    );
+    let replaced = apply_done(&state, again.token, true, true, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            replaced.counts.findings_removed,
+            replaced.counts.findings_added
+        ),
+        (1, 2)
+    );
+    assert_eq!(requests(&state).await, ["f000001", "f000002"]);
+
+    // Merging keeps everything, whatever was saved after the preview.
+    let (db, state) = app("rd_merge_changed").await;
+    let path = file(&db, "findings.json");
+    std::fs::write(&path, v4_file_with_findings(2)).unwrap();
+    let p = preview(&state, &path).await;
+    state
+        .store
+        .add_findings(&[saved_after_the_preview()])
+        .await
+        .unwrap();
+    let merged = apply_done(&state, p.token, false, true, false)
+        .await
+        .unwrap();
+    assert_eq!(merged.counts.findings_added, 2);
+    assert_eq!(
+        requests(&state).await,
+        ["f000001", "f000002", "love"],
+        "all kept"
     );
 }
