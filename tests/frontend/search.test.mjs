@@ -147,7 +147,7 @@ test('word search lists matching verses in Bible order with the words marked', (
         await app.search('faith hope charity');
         const results = app.searchResults();
         assert.ok(results.length > 0);
-        assert.match(app.searchStatus(), /^\d+ verses? in the KJV(, showing \d+)?\.$/);
+        assert.match(app.searchStatus(), /^\d+ verses? in the KJV\.$/);
 
         const refs = results.map((r) => r.querySelector('.search-ref').textContent);
         assert.ok(refs.includes('1 Corinthians 13:13'));

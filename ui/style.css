@@ -1818,6 +1818,16 @@ body {
     cursor: progress;
 }
 
+/* Not under way, only waiting for "Remove my unsaved edits too". */
+.import-panel:not([aria-busy="true"]) .import-confirm:disabled {
+    cursor: not-allowed;
+}
+
+.import-drafts .reader-mode-btn,
+.note-not-kept .reader-mode-btn {
+    width: auto;
+}
+
 /* Modals over a dimmed page: the first-run welcome and the note
    panel, like the import preview. Their text is --text, --text-dim
    and --accent on the opaque --option-bg, which meet AA in every
