@@ -390,6 +390,7 @@ impl Search {
                 page_size,
                 results,
                 go_to,
+                only_first,
             } => {
                 let page = results.len();
                 let code = if translation_code.is_empty() {
@@ -398,12 +399,13 @@ impl Search {
                     translation_code.clone()
                 };
                 // A book's name alone offers its first chapter first.
-                let status = text::verses_status(
+                let status = text::search_status(
                     total,
                     offset + page as i64,
                     &code,
                     &terms,
                     go_to.as_ref().map(|g| g.reference.as_str()),
+                    only_first,
                 );
                 self.state.update_value(|s| {
                     let mut verses = match s.shown.take() {
@@ -436,6 +438,12 @@ impl Search {
             SearchAnswer::Invalid { message } | SearchAnswer::Unavailable { message } => {
                 self.state.update_value(|s| s.shown = None);
                 self.set_status(&message, true);
+            }
+            // Nothing was searched for: no verses, and why, as for a
+            // reference that can't be gone to.
+            SearchAnswer::PhraseTooLong { max_words } => {
+                self.state.update_value(|s| s.shown = None);
+                self.set_status(&text::phrase_too_long(max_words), true);
             }
         }
         self.render();

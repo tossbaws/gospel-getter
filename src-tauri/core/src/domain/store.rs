@@ -347,6 +347,15 @@ impl Store {
         self.db.file().await
     }
 
+    /// What replacing with a file that replaces `replaceable` would remove
+    /// now (`db::reader_data::replace_check`).
+    pub async fn replace_check(
+        &self,
+        replaceable: db::reader_data::Replaceable,
+    ) -> anyhow::Result<db::reader_data::ReplaceCheck> {
+        db::reader_data::replace_check(self.db.read(), replaceable).await
+    }
+
     /// Apply a validated import, all or nothing.
     pub async fn apply_import(
         &self,
@@ -354,7 +363,7 @@ impl Store {
         highlights: Option<&[NewHighlight]>,
         notes: Option<&[NewNote]>,
         findings: Option<FindingsImport<'_>>,
-        replace: bool,
+        mode: db::reader_data::ImportMode<'_>,
         position: Option<&NewPosition>,
     ) -> Result<ImportCounts, ApplyImportError> {
         db::reader_data::apply_import(
@@ -363,7 +372,7 @@ impl Store {
             highlights,
             notes,
             findings,
-            replace,
+            mode,
             position,
         )
         .await

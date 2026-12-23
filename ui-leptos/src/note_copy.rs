@@ -241,8 +241,9 @@ pub fn forget_all() {
     ASKED.with_borrow_mut(|asked| asked.forget(|_| true));
 }
 
-/// `navigator.clipboard.writeText(text)`, now.
-fn write_text(text: &str) -> Result<js_sys::Promise, JsValue> {
+/// `navigator.clipboard.writeText(text)`, now: Copy as Markdown's, and the
+/// note editor's Copy text.
+pub(crate) fn write_text(text: &str) -> Result<js_sys::Promise, JsValue> {
     let unavailable = || JsValue::from(js_sys::Error::new("clipboard access is not available"));
     let window = web_sys::window().ok_or_else(unavailable)?;
     let navigator = js_sys::Reflect::get(&window, &JsValue::from_str("navigator"))?;

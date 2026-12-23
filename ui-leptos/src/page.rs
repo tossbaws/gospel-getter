@@ -581,6 +581,17 @@ pub fn set_picker_books(books: JsValue) {
     send_picker_books();
 }
 
+/// Book `book_id`'s name, from boot's books (`None` before they're in).
+pub fn book_name(book_id: i64) -> Option<String> {
+    with(|s| {
+        let (old, new) = s.picker_books.as_ref()?;
+        old.iter()
+            .chain(new)
+            .find(|b| b.id == book_id)
+            .map(|b| b.name.clone())
+    })
+}
+
 fn send_picker_books() {
     if let Some((old, new)) = with(|s| s.picker_books.clone()) {
         crate::nav::set_books(old.clone(), new.clone());

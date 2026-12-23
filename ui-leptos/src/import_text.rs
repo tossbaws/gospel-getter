@@ -4,7 +4,7 @@
 //! bare counts do not.
 
 use crate::dto::{ImportPreview, ImportResult, Preferences};
-use crate::text::{plural, plural_as};
+use crate::text::{plural, plural_as, thousands};
 
 /// The import dialog's title, for a file that can be imported.
 pub const TITLE: &str = "Import bookmarks, highlights, notes and settings";
@@ -442,6 +442,55 @@ pub fn preferences_part(applied: Result<bool, String>) -> String {
     }
 }
 
+/// Said when Replace found the reader's data changed after the preview
+/// (an agent saved a finding, say), so it replaced nothing and the dialog
+/// shows what importing would do now.
+pub const CHANGED: &str = "Your data changed while this was open, so nothing was replaced. This is what importing would do now: check it, then press the button again.";
+
+/// How many passages the unsaved-edits warning names before "and N more".
+const NAMED_PASSAGES: usize = 3;
+
+/// The warning shown while Replace is chosen and the reader has unsaved
+/// edits of saved notes (`note_text::Drafts::edits`), which replacing every
+/// note would lose: how many (`count`), on which passages (`references`,
+/// each once, in Bible order), and how to go ahead anyway.
+pub fn drafts_warning(count: usize, references: &[String]) -> String {
+    let named = if references.len() > NAMED_PASSAGES {
+        let more = references.len() - NAMED_PASSAGES;
+        format!(
+            "{} and {more} more {}",
+            references[..NAMED_PASSAGES].join(", "),
+            if more == 1 { "passage" } else { "passages" }
+        )
+    } else {
+        and_list(references)
+    };
+    let (edits, them) = if count == 1 {
+        ("1 unsaved edit".to_string(), "it")
+    } else {
+        (format!("{} unsaved edits", thousands(count as u64)), "them")
+    };
+    format!(
+        "Replacing your notes also loses your {edits} to notes, on {named}. To keep {them}, go there and save {them} first. To replace anyway, tick \u{201c}{}\u{201d}.",
+        drafts_tick(count)
+    )
+}
+
+/// The button beside it that cancels the import and goes to the first of
+/// those passages.
+pub fn drafts_go_to(reference: &str) -> String {
+    format!("Cancel and go to {reference}")
+}
+
+/// The box to tick before Replace can go ahead.
+pub fn drafts_tick(count: usize) -> &'static str {
+    if count == 1 {
+        "Remove my unsaved edit too"
+    } else {
+        "Remove my unsaved edits too"
+    }
+}
+
 /// The import's closing line, for the notice and the toast.
 pub fn complete(parts: &[String]) -> String {
     format!("Import complete. {}", parts.join(" "))
@@ -843,6 +892,57 @@ mod tests {
         assert_eq!(
             preferences_part(Err("x".into())),
             "Display settings weren’t applied: x"
+        );
+    }
+
+    /// The unsaved-edits warning names how many and where, the first
+    /// few passages and then how many more; its button and tick box.
+    #[test]
+    fn unsaved_edits_are_named_before_replacing() {
+        let refs = |names: &[&str]| names.iter().map(|n| (*n).to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            drafts_warning(1, &refs(&["John 3:16"])),
+            "Replacing your notes also loses your 1 unsaved edit to notes, on John 3:16. To keep it, go there and save it first. To replace anyway, tick \u{201c}Remove my unsaved edit too\u{201d}."
+        );
+        // Two notes on one verse: two edits, one passage.
+        assert_eq!(
+            drafts_warning(2, &refs(&["John 3:16"])),
+            "Replacing your notes also loses your 2 unsaved edits to notes, on John 3:16. To keep them, go there and save them first. To replace anyway, tick \u{201c}Remove my unsaved edits too\u{201d}."
+        );
+        assert!(
+            drafts_warning(
+                3,
+                &refs(&["Genesis 1:1", "John 3:16\u{2013}18", "Romans 8:28"])
+            )
+            .contains("on Genesis 1:1, John 3:16\u{2013}18 and Romans 8:28.")
+        );
+        let five = refs(&[
+            "Genesis 1:1",
+            "Psalms 23:1",
+            "John 3:16",
+            "Romans 8:28",
+            "Jude 1:3",
+        ]);
+        assert!(
+            drafts_warning(1_200, &five).starts_with(
+                "Replacing your notes also loses your 1,200 unsaved edits to notes, on Genesis 1:1, Psalms 23:1, John 3:16 and 2 more passages."
+            )
+        );
+        assert!(
+            drafts_warning(4, &five[..4])
+                .contains("on Genesis 1:1, Psalms 23:1, John 3:16 and 1 more passage.")
+        );
+        assert_eq!(drafts_go_to("John 3:16"), "Cancel and go to John 3:16");
+        assert_eq!(drafts_tick(1), "Remove my unsaved edit too");
+        assert_eq!(drafts_tick(2), "Remove my unsaved edits too");
+    }
+
+    /// What the dialog says when Replace asks again.
+    #[test]
+    fn replace_asking_again_says_nothing_was_replaced() {
+        assert_eq!(
+            CHANGED,
+            "Your data changed while this was open, so nothing was replaced. This is what importing would do now: check it, then press the button again."
         );
     }
 }

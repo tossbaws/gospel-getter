@@ -540,3 +540,79 @@ test('FTS syntax typed in quotes or out is searched as words, never run', () =>
         await app.search('faith or hope');
         assert.deepEqual(app.searchResults().map((r) => r.querySelector('.search-ref').textContent), either);
     }));
+
+// ---- A search matches on at most 12 words. A quoted phrase the
+// cutoff would shorten is never reported as found: nothing is searched for,
+// and the status asks for a shorter phrase. Free words left out are said,
+// and named, in the same live region, however many verses are found.
+
+const TOO_LONG = 'A search checks up to 12 words, so this phrase would be cut short. Try a shorter phrase, or fewer words around it.';
+const wordsOf = (text) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** John 3:16's words in the WEB, from the bundled data. */
+const JOHN_3_16 = wordsOf(storedVerse('web', 'John', 3, 16));
+const statusIsError = (app) => app.document.getElementById('search-status').classList.contains('is-error');
+
+test('a quoted phrase cut short at word 13 isn’t searched for; at word 12 it is, and found nowhere', () =>
+    withApp({ translation: 'web' }, async (app) => {
+        assert.ok(JOHN_3_16.length > 13);
+        const status = app.document.getElementById('search-status');
+        assert.equal(status.getAttribute('role'), 'status');
+        assert.equal(status.getAttribute('aria-live'), 'polite');
+        // The made-up word twelfth: searched, all 12 words, and no verse has them.
+        await app.search(`"${[...JOHN_3_16.slice(0, 11), 'zqxvbn'].join(' ')}"`);
+        assert.equal(app.searchResults().length, 0);
+        assert.match(app.searchStatus(), /^No verses in the WEB contain all of: “.* zqxvbn”\.$/);
+        // Thirteenth, in straight, curly and mixed quotes: never “1 verse in the WEB.”
+        const thirteen = [...JOHN_3_16.slice(0, 12), 'zqxvbn'].join(' ');
+        for (const [open, close] of [['"', '"'], ['“', '”'], ['”', '"']]) {
+            await app.search(`${open}${thirteen}${close}`);
+            assert.equal(app.searchStatus(), TOO_LONG, `${open}${close}`);
+            assert.equal(app.searchResults().length, 0);
+            assert.ok(statusIsError(app));
+        }
+        // The real phrase, 12 words: found, as ever.
+        await app.search(`"${JOHN_3_16.slice(0, 12).join(' ')}"`);
+        assert.equal(app.searchStatus(), '1 verse in the WEB.');
+    }));
+
+test('13 free words search for the first 12 and say so, with none, one or many verses', () =>
+    withApp({ translation: 'web' }, async (app) => {
+        const madeUp = Array.from({ length: 13 }, (_, i) => `zqx${String.fromCharCode(97 + i)}`);
+        await app.search(madeUp.join(' '));
+        assert.equal(
+            app.searchStatus(),
+            `No verses in the WEB contain all of: ${madeUp.slice(0, 12).join(', ')}. Only those first 12 words were searched for.`,
+        );
+        assert.ok(!statusIsError(app));
+
+        const distinct = [...new Set(JOHN_3_16.map((w) => w.toLowerCase()))];
+        assert.ok(distinct.length >= 13);
+        await app.search(distinct.slice(0, 13).join(' '));
+        assert.equal(
+            app.searchStatus(),
+            `1 verse in the WEB. Only the first 12 words were searched for: ${distinct.slice(0, 12).join(', ')}.`,
+        );
+        assert.equal(app.searchResults()[0].querySelector('.search-ref').textContent, 'John 3:16');
+    }));
+
+test('many verses with words left out say so; repeats don’t count, and 12 words are as ever', () =>
+    withApp({ translation: 'kjv' }, async (app) => {
+        const common = ['and', 'did', 'he', 'in', 'lord', 'of', 'sight', 'that', 'the', 'to', 'was', 'which'];
+        await app.search([...common, 'zqxvbn'].join(' '));
+        const many = /^(\d+) verses in the KJV\. Only the first 12 words were searched for: (.*)\.$/.exec(app.searchStatus());
+        assert.ok(many, app.searchStatus());
+        assert.ok(Number(many[1]) > 1);
+        assert.equal(many[2], common.join(', '));
+        assert.equal(app.searchResults().length, Number(many[1]));
+
+        // Exactly 12: unchanged.
+        await app.search(common.join(' '));
+        assert.equal(app.searchStatus(), `${many[1]} verses in the KJV.`);
+        // A word typed 13 times is one word: nothing left out.
+        await app.search(Array(13).fill('wept').join(' '));
+        assert.doesNotMatch(app.searchStatus(), /Only/);
+        assert.match(app.searchStatus(), /^\d+ verses? in the KJV(, showing \d+)?\.$/);
+        // References are as ever.
+        await app.search('John 3:16');
+        assert.equal(app.searchStatus(), 'Press Enter to go there.');
+    }));

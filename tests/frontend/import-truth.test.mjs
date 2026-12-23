@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { backend, bookId, closeBridge, el, openApp, overlayOpen, savingOn, settle } from './harness.mjs';
+import { backend, bookId, closeBridge, el, openApp, overlayOpen, savingOn, settle, v2File } from './harness.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'gospel-getter-import-truth-'));
 after(async () => {
@@ -404,4 +404,290 @@ test('replacing with a backup holding one such finding says it in the singular',
         );
         assert.deepEqual(await findingsHere(), ['hope 16', 'love 17']);
         assert.deepEqual(await notesHere(), ['John 3:16 For God so loved.']);
+    }));
+
+// ---- Replacing every note would lose the reader's unsaved edits of
+// saved notes (a draft follows its note's id, and replaced notes come back
+// under new ids). Replace says so first, names where they are, offers a way
+// back to them, and waits for an explicit tick. Add, Cancel and a failed
+// import keep every draft; a new note's draft (kept by its verses) always
+// survives; a file that can't hold notes never warns.
+
+const DRAFTS_KEY = 'gospel-getter-note-drafts';
+const notePanelOpen = (app) => !el(app, 'note-overlay').hidden;
+const draftsShown = (app) => !el(app, 'import-drafts').hidden;
+const draftsHere = (app) =>
+    JSON.parse(app.window.localStorage.getItem(DRAFTS_KEY) || '{"drafts":[]}').drafts.map((d) => [d.key, d.text]);
+
+/** Chooses Add (`merge`) or Replace, and lets the dialog follow. */
+async function chooseNow(app, mode) {
+    choose(app, mode);
+    await settle();
+}
+
+/** Ticks (or unticks) "Remove my unsaved edits too", as a reader would. */
+async function tick(app) {
+    el(app, 'import-drafts-tick').click();
+    await settle();
+}
+
+/** Adds notes (each [verse, body], in John 3), keeping them when the app opens. */
+async function seedNotes(notes) {
+    await backend('__reset', { bookId: JOHN, chapter: 3, translationCode: 'kjv' });
+    const added = [];
+    for (const [verse, body] of notes) {
+        added.push(await backend('add_note', { bookId: JOHN, chapter: 3, verseStart: verse, verseEnd: verse, body }));
+    }
+    return added;
+}
+
+async function selectVerse(app, verse) {
+    const before = app.calls.length;
+    app.click(app.verse(verse));
+    await app.idle(before, 'list_notes');
+}
+
+/** The selection's `nth` note's Edit (or + Add note), some text typed, then Cancel → Keep for later. */
+async function keepForLater(app, text, nth = 0) {
+    const button = nth === 'add'
+        ? app.actions().querySelector('.verse-note-btn')
+        : app.document.querySelectorAll('.verse-notes .note-edit')[nth];
+    app.click(button);
+    await app.until(() => notePanelOpen(app), 'the note editor to open');
+    await settle();
+    app.type(el(app, 'note-input'), text);
+    await settle();
+    app.click(el(app, 'note-cancel'));
+    app.click(el(app, 'note-keep-later'));
+    await settle();
+    assert.ok(!notePanelOpen(app), 'kept for later');
+}
+
+/** ☰ → Import data…, the open dialog answering with the file at `path`: the preview. */
+async function previewFile(app, path) {
+    await app.pick(path);
+    app.open('menu');
+    const before = app.calls.length;
+    app.click(el(app, 'import-data-btn'));
+    await app.idle(before);
+    assert.ok(overlayOpen(app), 'the preview is open');
+}
+
+/** The backup, as Export data… → Everything saves it now. */
+async function backup(app) {
+    const path = join(dir, `backup-${++fileCount}.gospel-getter.json`);
+    await app.pick(path);
+    await app.exportEverything();
+    return path;
+}
+
+test('Replace warns of an unsaved edit, names its passage, and can’t be confirmed until ticked', async () => {
+    const [note] = await seedNotes([[16, 'Loved.']]);
+    await withApp({ keepBookmarks: true }, async (app) => {
+        const path = await backup(app);
+        await selectVerse(app, 16);
+        await keepForLater(app, 'Loved, all of it — an unsaved edit.');
+        await selectVerse(app, 18);
+        await keepForLater(app, 'A new note, unsaved.', 'add');
+        const drafts = draftsHere(app);
+
+        await previewFile(app, path);
+        assert.ok(!draftsShown(app), 'Add is chosen: nothing to warn of');
+        assert.equal(el(app, 'import-confirm').disabled, false);
+        await chooseNow(app, 'replace');
+        assert.ok(draftsShown(app));
+        assert.equal(
+            el(app, 'import-drafts-warning').textContent,
+            'Replacing your notes also loses your 1 unsaved edit to notes, on John 3:16. To keep it, go there and save it first. To replace anyway, tick “Remove my unsaved edit too”.',
+        );
+        assert.equal(el(app, 'import-drafts-go').textContent, 'Cancel and go to John 3:16');
+        assert.equal(el(app, 'import-drafts-tick-label').textContent, 'Remove my unsaved edit too');
+        assert.equal(el(app, 'import-drafts-tick').checked, false, 'unticked');
+        assert.ok(el(app, 'import-drafts-option').classList.contains('import-option'));
+        assert.equal(el(app, 'import-confirm').disabled, true, 'Replace waits for the tick');
+        assert.equal(el(app, 'import-confirm').getAttribute('aria-describedby'), 'import-drafts-warning', 'and says why');
+        // Tab reaches the new controls, inside the dialog.
+        const stops = [...el(app, 'import-panel').querySelectorAll('input, button')].filter((b) => !b.closest('[hidden]') && !b.disabled);
+        assert.ok(stops.includes(el(app, 'import-drafts-go')) && stops.includes(el(app, 'import-drafts-tick')));
+        // Add hides it all, and Import works again.
+        await chooseNow(app, 'merge');
+        assert.ok(!draftsShown(app));
+        assert.equal(el(app, 'import-confirm').disabled, false);
+        assert.equal(el(app, 'import-confirm').getAttribute('aria-describedby'), null);
+        await chooseNow(app, 'replace');
+        await tick(app);
+        assert.equal(el(app, 'import-confirm').disabled, false, 'ticked: Replace can go ahead');
+        await tick(app);
+        assert.equal(el(app, 'import-confirm').disabled, true);
+
+        // Escape cancels, as ever: every draft is as it was.
+        app.key('Escape', {}, el(app, 'import-drafts-tick'));
+        await settle();
+        assert.ok(!overlayOpen(app));
+        assert.deepEqual(draftsHere(app), drafts);
+        assert.ok(drafts.some(([key]) => key === `note:${note.id}`));
+    });
+});
+
+test('the way back cancels the import, goes to the passage, and Edit there offers the draft exactly', async () => {
+    const [note] = await seedNotes([[16, 'Loved.']]);
+    const text = 'Loved — all of it, “every word”.\nA second line.';
+    const storage = {
+        [DRAFTS_KEY]: JSON.stringify({
+            drafts: [{ key: `note:${note.id}`, passage: { book: JOHN, chapter: 3, start: 16, end: 16 }, text, at: Date.now() - 60_000 }],
+        }),
+    };
+    // The app opens elsewhere: the button takes the reader there.
+    await withApp({ keepBookmarks: true, storage, book: 'Romans', chapter: 8 }, async (app) => {
+        const path = writeFile({ ...v4(), format_version: 3, findings: undefined, notes: [] });
+        await previewFile(app, path);
+        await chooseNow(app, 'replace');
+        assert.ok(draftsShown(app));
+        const before = app.calls.length;
+        app.click(el(app, 'import-drafts-go'));
+        await app.idle(before, 'list_notes');
+        assert.ok(!overlayOpen(app), 'the import is cancelled');
+        assert.ok(app.calls.slice(before).some((c) => c.cmd === 'cancel_import'), 'and its file let go');
+        assert.equal(app.heading(), 'John 3');
+        assert.deepEqual(app.selectedVerseNumbers(), [16]);
+        app.click(app.document.querySelector('.verse-notes .note-edit'));
+        await app.until(() => notePanelOpen(app), 'the note editor to open');
+        await settle();
+        assert.ok(!el(app, 'note-draft').hidden, 'the draft is offered');
+        app.click(el(app, 'note-draft-restore'));
+        await settle();
+        assert.equal(el(app, 'note-input').value, text, 'exactly');
+        assert.deepEqual((await backend('list_all_notes')).map((n) => n.body), ['Loved.'], 'nothing replaced');
+    });
+});
+
+test('Add, Cancel and a failed Replace keep every draft; ticked, Replace goes ahead and a new note’s draft survives', async () => {
+    const [first, second] = await seedNotes([[16, 'First on 3:16.'], [16, 'Second on 3:16.']]);
+    await withApp({ keepBookmarks: true }, async (app) => {
+        const path = await backup(app);
+        // Two notes on one verse: two unsaved edits, one passage.
+        await selectVerse(app, 16);
+        await keepForLater(app, 'First, edited.', 0);
+        await keepForLater(app, 'Second, edited.', 1);
+        await selectVerse(app, 17);
+        await keepForLater(app, 'New on 3:17.', 'add');
+        const drafts = draftsHere(app);
+        assert.equal(drafts.length, 3);
+
+        // Cancel.
+        await previewFile(app, path);
+        await chooseNow(app, 'replace');
+        assert.match(el(app, 'import-drafts-warning').textContent, /^Replacing your notes also loses your 2 unsaved edits to notes, on John 3:16\. To keep them/);
+        app.click(el(app, 'import-cancel'));
+        await settle();
+        assert.deepEqual(draftsHere(app), drafts);
+
+        // A failed import, ticked: nothing changes, every draft stays.
+        await previewFile(app, path);
+        await chooseNow(app, 'replace');
+        await tick(app);
+        app.failCommand('apply_import', 'simulated import failure');
+        let before = app.calls.length;
+        app.click(el(app, 'import-confirm'));
+        await app.idle(before, 'apply_import');
+        assert.ok(overlayOpen(app), 'still open, to try again or cancel');
+        app.failCommand('apply_import', null);
+        app.click(el(app, 'import-cancel'));
+        await settle();
+        assert.deepEqual(draftsHere(app), drafts);
+
+        // Add: the notes keep their ids, and the drafts their notes.
+        await previewFile(app, path);
+        assert.equal(el(app, 'import-confirm').disabled, false);
+        await confirm(app);
+        await app.idle();
+        assert.deepEqual(draftsHere(app), drafts);
+        const ids = (await backend('list_all_notes')).map((n) => n.id).sort();
+        assert.deepEqual(ids, [first.id, second.id].sort());
+
+        // Replace, ticked while it's held: its controls wait meanwhile.
+        await previewFile(app, path);
+        await chooseNow(app, 'replace');
+        await tick(app);
+        const release = app.holdCommand('apply_import');
+        before = app.calls.length;
+        app.click(el(app, 'import-confirm'));
+        await app.until(() => app.calls.slice(before).some((c) => c.cmd === 'apply_import'), 'apply_import');
+        await settle();
+        assert.equal(el(app, 'import-drafts-go').disabled, true);
+        assert.equal(el(app, 'import-drafts-tick').disabled, true);
+        release();
+        await app.idle(before, 'apply_import');
+        await app.idle();
+        assert.ok(!overlayOpen(app));
+        assert.deepEqual(draftsHere(app), [[`new:${JOHN}:3:17-17`, 'New on 3:17.']], 'the edits went; the new note’s draft stayed');
+        assert.deepEqual((await backend('list_all_notes')).map((n) => n.body).sort(), ['First on 3:16.', 'Second on 3:16.']);
+    });
+});
+
+test('a file that can’t hold notes never warns of unsaved edits', async () => {
+    const [note] = await seedNotes([[16, 'Loved.']]);
+    const storage = {
+        [DRAFTS_KEY]: JSON.stringify({
+            drafts: [{ key: `note:${note.id}`, passage: { book: JOHN, chapter: 3, start: 16, end: 16 }, text: 'Unsaved.', at: Date.now() - 60_000 }],
+        }),
+    };
+    await withApp({ keepBookmarks: true, storage }, async (app) => {
+        await previewFile(app, writeFile(v2File([{ book: 43, book_name: 'John', chapter: 3, verse: 16, color: 'yellow' }])));
+        await chooseNow(app, 'replace');
+        assert.ok(!draftsShown(app));
+        assert.equal(el(app, 'import-confirm').disabled, false);
+        await confirm(app);
+        await app.idle();
+        assert.deepEqual(draftsHere(app), [[`note:${note.id}`, 'Unsaved.']]);
+    });
+});
+
+// ---- Replace removes only what the preview showed. A finding an
+// agent saves after the preview (the CLI is another process) makes Replace
+// change nothing and show the preview as it is now, naming it, with the
+// reader's choices as they were; pressed again, it replaces. Add, which
+// removes nothing, never asks again.
+
+const CHANGED = 'Your data changed while this was open, so nothing was replaced. This is what importing would do now: check it, then press the button again.';
+
+test('a finding saved after the preview: Replace removes nothing, names it, and a second press replaces', () =>
+    withApp({}, async (app) => {
+        await preview(app, v4({ reading_position: { translation: 'web', book: 19, chapter: 23 } }));
+        await chooseNow(app, 'replace');
+        assert.equal(el(app, 'import-confirm').textContent, 'Replace bookmarks, highlights and notes and import');
+        assert.doesNotMatch(el(app, 'import-replace-warning').textContent, /AI finding/);
+        el(app, 'import-position').click();
+        await settle();
+        assert.equal(el(app, 'import-position').checked, false, 'the reader unticked the position');
+
+        await saveFindings('light', [19]);
+        const before = app.calls.length;
+        app.click(el(app, 'import-confirm'));
+        await app.idle(before, 'apply_import');
+        await settle();
+        assert.ok(overlayOpen(app), 'still open: asked again');
+        assert.equal(el(app, 'import-error').textContent, CHANGED);
+        assert.deepEqual(await findingsHere(), ['light 19'], 'nothing removed');
+        assert.equal(el(app, 'import-confirm').textContent, 'Replace bookmarks, highlights, notes and AI findings and import');
+        assert.match(el(app, 'import-replace-warning').textContent, /1 AI finding/, 'the warning now names it');
+        assert.equal(app.document.querySelector('input[name="import-mode"][value="replace"]').checked, true, 'Replace still chosen');
+        assert.equal(el(app, 'import-position').checked, false, 'the position as the reader left it');
+        assert.equal(el(app, 'import-confirm').disabled, false);
+        assert.equal(app.document.activeElement, el(app, 'import-confirm'), 'focus on the button, to press again');
+
+        const args = await confirm(app);
+        assert.equal(args.replace, true);
+        assert.equal(args.restorePosition, false);
+        assert.deepEqual(await findingsHere(), ['love 16', 'love 17'], 'replaced, as the dialog said');
+        assert.match(app.notice(), /Replaced 1 AI finding with the file’s 2 AI findings\./);
+    }));
+
+test('Add never asks again, and keeps a finding saved after the preview', () =>
+    withApp({}, async (app) => {
+        await preview(app, v4());
+        await saveFindings('light', [19]);
+        const args = await confirm(app);
+        assert.equal(args.replace, false);
+        assert.deepEqual(await findingsHere(), ['light 19', 'love 16', 'love 17']);
     }));
