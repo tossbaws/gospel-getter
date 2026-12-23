@@ -49,7 +49,9 @@ where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
   verse in the current translation containing all your words, in Bible
   order, with the words highlighted. Put words in quotes, like
   `"love one another"`, to find them together in that order, with or
-  without other words. Type a book's name, like `Psalms` or
+  without other words. A search checks up to 12 words, and says which if
+  you type more; a longer phrase in quotes asks for a shorter one. Type a
+  book's name, like `Psalms` or
   `1 John`, to go straight to its first chapter, with the verses that
   mention it listed below. The same box runs commands: as you type, it
   lists **Go to**, **Commands** and **Verses**, in that order, and each
@@ -93,7 +95,8 @@ where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
   links), and a reference you type, like "Rom 5:8", becomes a link that
   goes there. If the app quits, or you close a note with **Keep for
   later**, what you typed is kept as a draft to restore, on this computer
-  only: backups don't include drafts. Deleting a note offers **Undo**, and
+  only: backups don't include drafts. If it can't be kept, the note stays
+  open and says so. Deleting a note offers **Undo**, and
   **Copy as Markdown** copies one with its verses quoted. **My notes**,
   under **Export data…** in the ☰ menu (or **Export notes…** in the
   command palette), saves them as a Markdown file, or
@@ -213,10 +216,14 @@ where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
   **My notes** opens the notes export (see **Notes**). **Import data…**
   shows what a file contains before adding
   it (or, if you choose, replacing your bookmarks, highlights, notes and
-  AI findings: the warning names each one it removes). A backup turns
+  AI findings: the warning names each one it removes, and any unsaved
+  edits to your notes it would lose, and it doesn't replace until you
+  tick to remove those too). A backup turns
   **Let AI agents save findings** on or off only if you tick the import's
   option to, offered when its setting differs from yours. Once you press
-  **Import** it runs to the end, and then says what it did.
+  **Import** it runs to the end, and then says what it did, unless it was
+  replacing and your data changed while the window was open: then it
+  changes nothing and shows what importing would do now, to ask again.
   Only that personal data is exported, not Bible text or the app's
   database. Files exported by 2.8.0 or newer (data format 3, which adds
   notes) can't be imported by 2.7.0 or older, which say the file is from a
@@ -261,8 +268,9 @@ sidebar. The other eight themes are under **Aa**.
 
 **Search the text, or jump straight to a reference.** Matching words are
 highlighted, and clicking a result opens and selects that verse. Words in
-quotes, as here, are found as a phrase, together and in that order. Case,
-accents and the letters æ and œ don't matter (`caesar` finds the KJV's
+quotes, as here, are found as a phrase, together and in that order (a
+search checks up to 12 words, so a longer phrase asks for a shorter one).
+Case, accents and the letters æ and œ don't matter (`caesar` finds the KJV's
 "Cæsar"), though a hyphen does (`bethlehem` doesn't find "Beth-lehem"). Type a
 book's name, like `Psalms` or `1 John`, to go straight to its first
 chapter, with the verses that mention it listed below.
@@ -432,11 +440,11 @@ latest version, and, on an install that updates itself, one that names the
 version before yours, so GitHub sees your IP address, as with any download.
 Nothing about your reading or your data is sent.
 
-**Coming from 2.6.0 through 2.39.0?** Each updates itself to 2.40.0: it
+**Coming from 2.6.0 through 2.40.0?** Each updates itself to 2.40.1: it
 offers the update when it starts (or from **Check now**, in **About
 Gospel Getter** from the ☰ menu in 2.7.0 and later, or in the Updates
 section of Settings in 2.6.0), if it's one of the installs above that
-update themselves. The 2.19.0 pre-release updates itself to 2.40.0 the
+update themselves. The 2.19.0 pre-release updates itself to 2.40.1 the
 same way.
 
 **Coming from 2.33.0 on Windows?** 2.33.0 couldn't start on a Windows PC
@@ -446,7 +454,7 @@ current release by hand once, from the
 over 2.33.0. Your data is as it was.
 
 **Coming from 2.5.0 or older?** Those versions can't update themselves.
-Install 2.40.0 by hand once, from the
+Install 2.40.1 by hand once, from the
 [latest release](https://github.com/tossbaws/gospel-getter/releases/latest),
 over your current version; updates after that can come from inside the app.
 Upgrading keeps your data.

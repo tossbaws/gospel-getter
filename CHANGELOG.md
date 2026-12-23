@@ -4,6 +4,42 @@ What changed in each release of Gospel Getter, newest first. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.40.1] - 2026-12-23
+
+Fixes for unsaved notes that could be lost, for replacing your data from
+a backup, and for long searches.
+
+### Changed
+- **Online guide** in the ☰ menu opens the guide at its new address on
+  the website. The old address still leads there.
+
+### Fixed
+- When this computer couldn't store any more, **Keep for later** closed
+  the note and lost what you'd typed, and typing in one note could remove
+  the unsaved text of your other notes. Now the note stays open with your
+  text, says it couldn't be kept for later on this computer, and offers
+  **Copy text**, so you can save the note or copy the text before you
+  close it. Unsaved text kept before is left as it was.
+- **Import data…**, replacing your notes with a backup's, lost your
+  unsaved edits to notes without saying so. Now it says how many there
+  are and on which passages, offers to take you there to save them, and
+  doesn't replace until you tick to remove them too. Adding a file's
+  notes to yours never lost them.
+- Replacing could also remove an AI finding saved while the import window
+  was open, which its warning hadn't named. Now, if your data changed in
+  the meantime, nothing is replaced: the window shows what importing
+  would do now and asks you to press the button again.
+- A search checks at most 12 words, and didn't say so: a longer phrase in
+  quotes could be reported as found when its last words weren't checked.
+  Now it asks for a shorter phrase, and a longer search without quotes
+  says which 12 words it searched for.
+- **Keyboard shortcuts** (`?`) lists Esc folding a note open beside the
+  text.
+
+No verse changes. Backups keep the same format. Updating keeps your
+bookmarks, highlights, notes, unsaved notes, findings, reading position
+and settings.
+
 ## [2.40.0] - 2026-12-19
 
 A **Fill** width that uses the whole window when your notes sit beside
