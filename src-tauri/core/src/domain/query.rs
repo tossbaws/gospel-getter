@@ -11,7 +11,9 @@ use crate::db::Book;
 /// The most words one text search will match on, a phrase's words each
 /// counted; anything past this is ignored rather than building an
 /// ever-larger FTS query. An answer that can't show what was searched for
-/// says when words were left out ([`search_query_drops_words`]).
+/// says when words were left out ([`search_query_drops_words`]), and the
+/// desktop doesn't search at all when that would cut a quoted phrase short
+/// ([`search_query_cuts_phrase`]).
 pub const MAX_SEARCH_TERMS: usize = 12;
 
 /// What opens and closes a phrase: a straight double quote, or a curly one
@@ -164,6 +166,20 @@ pub fn search_query(input: &str) -> SearchQuery {
 /// than [`MAX_SEARCH_TERMS`], repeats not counted.
 pub fn search_query_drops_words(input: &str) -> bool {
     search_query_of_at_most(input, usize::MAX).len() > MAX_SEARCH_TERMS
+}
+
+/// Whether [`search_query`] cuts short, or leaves out, a phrase `input`
+/// has in quotes: one of the phrases read without the limit isn't among
+/// those it keeps. A search for the words of a phrase that fit would match
+/// verses that don't have the phrase the reader quoted, so the desktop asks
+/// for a shorter one instead. Free words left out don't count: they only
+/// widen what a search finds, and the answer says so.
+pub fn search_query_cuts_phrase(input: &str) -> bool {
+    let kept = search_query(input);
+    search_query_of_at_most(input, usize::MAX)
+        .phrases
+        .iter()
+        .any(|phrase| !kept.phrases.contains(phrase))
 }
 
 /// [`search_query`], keeping at most `max` words.
@@ -1105,6 +1121,52 @@ mod tests {
 
     fn phrase(words: &[&str]) -> Vec<String> {
         words.iter().map(|w| (*w).to_owned()).collect()
+    }
+
+    /// A quoted phrase the limit would cut short or leave out is
+    /// found by comparing the query with and without the limit, never by
+    /// counting what's typed; free words left out aren't a phrase cut.
+    #[test]
+    fn a_phrase_the_limit_would_cut_is_noticed() {
+        let words: Vec<String> = (1..=13).map(|i| format!("w{i}")).collect();
+        let quoted =
+            |n: usize, open: &str, close: &str| format!("{open}{}{close}", words[..n].join(" "));
+        // Twelve words in quotes fit; a thirteenth is cut, straight or curly.
+        assert!(!search_query_cuts_phrase(&quoted(12, "\"", "\"")));
+        for (open, close) in [("\"", "\""), ("\u{201c}", "\u{201d}"), ("\u{201d}", "\"")] {
+            assert!(
+                search_query_cuts_phrase(&quoted(13, open, close)),
+                "{open}{close}"
+            );
+        }
+        // Free words before it leave a phrase too little room, or none.
+        assert!(search_query_cuts_phrase(&format!(
+            "{} \"love one another\"",
+            words[..10].join(" ")
+        )));
+        assert!(search_query_cuts_phrase(&format!(
+            "{} \"love one\"",
+            words[..12].join(" ")
+        )));
+        // A phrase whose words fit, then free words past the limit: the
+        // phrase is whole, only words are left out.
+        let long_tail = format!("\"love one another\" {}", words.join(" "));
+        assert!(!search_query_cuts_phrase(&long_tail));
+        assert!(search_query_drops_words(&long_tail));
+        // A one-word "phrase" is a word; free words alone are never a phrase.
+        assert!(!search_query_cuts_phrase(&format!(
+            "{} \"love\"",
+            words[..12].join(" ")
+        )));
+        assert!(!search_query_cuts_phrase(&words.join(" ")));
+        // Repeats don't count: the same phrase twice is one phrase, and
+        // repeated words inside the limit leave room.
+        let twice = format!("{0} {0}", quoted(12, "\"", "\""));
+        assert!(!search_query_cuts_phrase(&twice));
+        let repeated = format!("love love love love \"{}\"", words[..11].join(" "));
+        assert!(!search_query_cuts_phrase(&repeated));
+        // An unclosed quote's words are words.
+        assert!(!search_query_cuts_phrase(&format!("\"{}", words.join(" "))));
     }
 
     #[test]

@@ -77,6 +77,40 @@ pub fn verses_status(
     }
 }
 
+/// [`verses_status`], saying too, when what was typed had more words than
+/// a search matches on (`only_first`, how many it did), that only those
+/// were searched for, and which: a search for fewer words can find verses
+/// without the rest, so the count never passes for a match of them all.
+/// With no verses, the terms are named already.
+pub fn search_status(
+    total: i64,
+    shown: i64,
+    code: &str,
+    terms: &[String],
+    go_to: Option<&str>,
+    only_first: Option<usize>,
+) -> String {
+    let status = verses_status(total, shown, code, terms, go_to);
+    match only_first {
+        None => status,
+        Some(n) if total == 0 => {
+            format!("{status} Only those first {n} words were searched for.")
+        }
+        Some(n) => format!(
+            "{status} Only the first {n} words were searched for: {}.",
+            terms.join(", ")
+        ),
+    }
+}
+
+/// Said instead of searching when a phrase in quotes would be cut short:
+/// one search checks up to `max_words` words.
+pub fn phrase_too_long(max_words: usize) -> String {
+    format!(
+        "A search checks up to {max_words} words, so this phrase would be cut short. Try a shorter phrase, or fewer words around it."
+    )
+}
+
 /// Where Show more starts, if there are more verses than shown: the page
 /// of `count` verses at `offset` of `total`.
 pub fn more_from(offset: i64, count: usize, total: i64) -> Option<i64> {
@@ -227,6 +261,51 @@ mod tests {
         assert_eq!(
             verses_status(0, 0, "kjv", &keys(&["1", "cor"]), Some("1 Corinthians 1")),
             "Press Enter to go to 1 Corinthians 1. No verses in the KJV contain all of: 1, cor."
+        );
+    }
+
+    /// Words left out are said, and named, however many verses
+    /// were found (none, one, many, a page of them, after a Go to).
+    #[test]
+    fn words_left_out_are_said_with_any_count() {
+        let terms = keys(&["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]);
+        let named = "a, b, c, d, e, f, g, h, i, j, k, l";
+        assert_eq!(
+            search_status(0, 0, "web", &terms, None, Some(12)),
+            format!(
+                "No verses in the WEB contain all of: {named}. Only those first 12 words were searched for."
+            )
+        );
+        assert_eq!(
+            search_status(1, 1, "web", &terms, None, Some(12)),
+            format!("1 verse in the WEB. Only the first 12 words were searched for: {named}.")
+        );
+        assert_eq!(
+            search_status(1234, 100, "kjv", &terms, None, Some(12)),
+            format!(
+                "1,234 verses in the KJV, showing 100. Only the first 12 words were searched for: {named}."
+            )
+        );
+        assert_eq!(
+            search_status(3, 3, "kjv", &terms, Some("Psalms 1"), Some(12)),
+            format!(
+                "Press Enter to go to Psalms 1, or ↓ for the 3 verses in the KJV. Only the first 12 words were searched for: {named}."
+            )
+        );
+        assert_eq!(
+            search_status(0, 0, "kjv", &terms, Some("Psalms 1"), Some(12)),
+            format!(
+                "Press Enter to go to Psalms 1. No verses in the KJV contain all of: {named}. Only those first 12 words were searched for."
+            )
+        );
+        // Nothing left out: as ever.
+        assert_eq!(
+            search_status(1, 1, "web", &terms, None, None),
+            verses_status(1, 1, "web", &terms, None)
+        );
+        assert_eq!(
+            phrase_too_long(12),
+            "A search checks up to 12 words, so this phrase would be cut short. Try a shorter phrase, or fewer words around it."
         );
     }
 

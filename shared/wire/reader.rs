@@ -105,6 +105,11 @@ pub enum SearchDto {
     Invalid { message: String },
     /// Search isn't ready or failed; say why.
     Unavailable { message: String },
+    /// Words in quotes that one search can't check whole: it matches on
+    /// at most `max_words` words (`query::MAX_SEARCH_TERMS`), and this
+    /// phrase would be cut short or left out (`query::search_query_cuts_phrase`),
+    /// so nothing was searched for.
+    PhraseTooLong { max_words: usize },
     /// One page of matching verses, in Bible order.
     Text {
         /// What was searched for, as the status line says it: each phrase
@@ -119,6 +124,11 @@ pub enum SearchDto {
         /// chapter, offered before the verses; left out otherwise.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         go_to: Option<GoToDto>,
+        /// When what was typed has more words than one search matches on:
+        /// how many it matched on, the first of them (`terms`); left out
+        /// otherwise (`query::search_query_drops_words`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        only_first: Option<usize>,
     },
 }
 
@@ -236,6 +246,7 @@ mod tests {
             page_size: 50,
             results: vec![result()],
             go_to: None,
+            only_first: None,
         };
         pin(
             &text,
@@ -248,10 +259,28 @@ mod tests {
             page_size: 50,
             results: vec![],
             go_to: Some(go_to()),
+            only_first: None,
         };
         pin(
             &book,
             r#"{"kind":"text","terms":["psalms"],"total":0,"offset":0,"pageSize":50,"results":[],"goTo":{"bookId":19,"chapter":1,"reference":"Psalms 1"}}"#,
+        );
+        let cut = SearchDto::Text {
+            terms: vec!["\u{201c}love one\u{201d}".into(), "world".into()],
+            total: 0,
+            offset: 0,
+            page_size: 50,
+            results: vec![],
+            go_to: None,
+            only_first: Some(12),
+        };
+        pin(
+            &cut,
+            r#"{"kind":"text","terms":["“love one”","world"],"total":0,"offset":0,"pageSize":50,"results":[],"onlyFirst":12}"#,
+        );
+        pin(
+            &SearchDto::PhraseTooLong { max_words: 12 },
+            r#"{"kind":"phraseTooLong","maxWords":12}"#,
         );
     }
 

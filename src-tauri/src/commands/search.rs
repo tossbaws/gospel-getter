@@ -6,7 +6,7 @@ use anyhow::Context;
 use super::{AppState, book_name, code_of, failed, resolve_translation};
 use crate::domain::kjv_markup::VerseText;
 use crate::domain::passage::no_such_verse;
-use crate::domain::query::{self, Interpretation, SearchQuery};
+use crate::domain::query::{self, Interpretation, MAX_SEARCH_TERMS, SearchQuery};
 use crate::passage_reference::passage_reference;
 // Shared with the page, which reads them whole (see shared/wire.rs).
 pub use crate::wire::{GoToDto, SearchDto, SearchResultDto};
@@ -26,6 +26,11 @@ fn translation_name(state: &AppState, translation_id: i64) -> &str {
 /// go to (checking its verses exist in that translation), or a page of
 /// text-search results; for a book's name alone, the results and its first
 /// chapter to go to (or, while the index isn't ready, just the chapter).
+/// Words past [`MAX_SEARCH_TERMS`] are never searched for silently: a
+/// quoted phrase they'd cut short isn't searched for at all
+/// (`PhraseTooLong`), and free words left out are named with the results
+/// (`only_first`). The CLI's search says so in its own words
+/// (`gospel-getter-cli`'s `search`).
 pub async fn run_search(
     state: &AppState,
     query_text: &str,
@@ -59,8 +64,14 @@ pub async fn run_search(
                 reference: passage_reference(name, p.chapter, p.verses),
             })
         }
+        Interpretation::Text(_) if query::search_query_cuts_phrase(query_text) => {
+            Ok(SearchDto::PhraseTooLong {
+                max_words: MAX_SEARCH_TERMS,
+            })
+        }
         Interpretation::Text(terms) => {
-            text_search(state, translation_id, terms, offset, None).await
+            let only_first = only_first(query_text);
+            text_search(state, translation_id, terms, offset, None, only_first).await
         }
         Interpretation::TextOrBook(terms, book) => {
             let reference =
@@ -81,19 +92,35 @@ pub async fn run_search(
                 chapter: book.chapter,
                 reference,
             };
-            text_search(state, translation_id, terms, offset, Some(go_to)).await
+            let only_first = only_first(query_text);
+            text_search(
+                state,
+                translation_id,
+                terms,
+                offset,
+                Some(go_to),
+                only_first,
+            )
+            .await
         }
     }
 }
 
+/// [`MAX_SEARCH_TERMS`], when `query_text` has words past it that a search
+/// leaves out.
+fn only_first(query_text: &str) -> Option<usize> {
+    query::search_query_drops_words(query_text).then_some(MAX_SEARCH_TERMS)
+}
+
 /// One page of the verses with every word and phrase of `terms`, in Bible
-/// order, with `go_to` passed through.
+/// order, with `go_to` and `only_first` passed through.
 async fn text_search(
     state: &AppState,
     translation_id: i64,
     terms: SearchQuery,
     offset: i64,
     go_to: Option<GoToDto>,
+    only_first: Option<usize>,
 ) -> anyhow::Result<SearchDto> {
     if let Some(message) = state.search_index.unavailable_reason() {
         return Ok(SearchDto::Unavailable {
@@ -131,6 +158,7 @@ async fn text_search(
         page_size: SEARCH_PAGE_SIZE,
         results,
         go_to,
+        only_first,
     })
 }
 
@@ -234,6 +262,53 @@ mod tests {
             "No such chapter or verse: John 22. John has 21 chapters."
         );
         assert_eq!(search_in(&state, "   ", "kjv").await["kind"], "empty");
+    }
+
+    /// Past the 12 words a search matches on, a quoted phrase is
+    /// never reported as found once it's cut short: nothing is searched
+    /// for. Free words left out are said with the results. The phrase is
+    /// the WEB's own John 3:16, read from the bundled data.
+    #[tokio::test]
+    async fn a_phrase_past_the_word_limit_isnt_searched_and_words_left_out_are_said() {
+        let (_db, state) = app_state("cmd_search_limit").await;
+        let verse = &bundled("web")[42].chapters[2][15];
+        let words: Vec<&str> = verse
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
+        assert!(words.len() > 13, "{verse}");
+        let quoted = |n: usize, last: &str| format!("\"{} {last}\"", words[..n - 1].join(" "));
+
+        // Twelve words, the twelfth made up: searched, and found nowhere.
+        let twelve = search_in(&state, &quoted(12, "zqxvbn"), "web").await;
+        assert_eq!(
+            (&twelve["kind"], &twelve["total"]),
+            (&"text".into(), &0.into())
+        );
+        assert_eq!(twelve.get("onlyFirst"), None);
+        // The made-up word thirteenth: not searched for, not "1 verse".
+        assert_eq!(
+            search_in(&state, &quoted(13, "zqxvbn"), "web").await,
+            serde_json::json!({"kind": "phraseTooLong", "maxWords": 12})
+        );
+        // Thirteen free words: searched for the first 12, and said.
+        let free = search_in(&state, &words[..13].join(" "), "web").await;
+        assert_eq!(free["kind"], "text");
+        assert_eq!(free["onlyFirst"], 12);
+        assert_eq!(free["terms"].as_array().map(Vec::len), Some(12));
+        assert!(free["total"].as_i64().is_some_and(|n| n >= 1), "{free}");
+        // A later page says it too (Show more).
+        let later = answer_search(&state, &words[..13].join(" "), Some("web"), 1)
+            .await
+            .expect("a later page");
+        let later = serde_json::to_value(later).expect("JSON");
+        assert_eq!(
+            (&later["offset"], &later["onlyFirst"]),
+            (&1.into(), &12.into())
+        );
+        // Exactly twelve: as ever.
+        let exactly = search_in(&state, &words[..12].join(" "), "web").await;
+        assert_eq!(exactly.get("onlyFirst"), None, "{exactly}");
     }
 
     #[tokio::test]
