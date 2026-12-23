@@ -483,3 +483,208 @@ test('AUD-04: a draft from a clock since put back is offered, as just kept, and 
         assert.equal(input(app).value, 'Written while the clock was fast.');
     });
 });
+
+// ---- Keep for later is a promise. A draft that can't be kept (local
+// storage full, or refusing) never closes the editor on the text, never
+// costs another draft its place, and is said, once; Copy text copies the
+// text exactly. Unreadable drafts are moved aside, never destroyed.
+
+const UNREADABLE_KEY = 'gospel-getter-note-drafts-unreadable';
+const NOT_KEPT = 'This text couldn’t be kept for later on this computer. Save the note, or copy the text before you close it.';
+const noticeShown = (app) => !el(app, 'note-not-kept').hidden;
+
+/** Makes local storage refuse writes to `key` (as a full store does), until the returned function is called. */
+function refuseWrites(app, key) {
+    const proto = app.window.Storage.prototype;
+    const original = proto.setItem;
+    proto.setItem = function setItem(k, v) {
+        if (k === key) throw new app.window.DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        return original.call(this, k, v);
+    };
+    return () => {
+        proto.setItem = original;
+    };
+}
+
+/** Two notes on John 3:16 and 3:17, each with a draft kept a minute ago, and a new note's draft on 3:18. */
+async function twoNotesWithDrafts() {
+    const [one, two] = await seed([[16, 16, 'One.'], [17, 17, 'Two.']]);
+    const at = Date.now() - 60_000;
+    const passage = (v) => ({ book: JOHN, chapter: 3, start: v, end: v });
+    const raw = JSON.stringify({
+        drafts: [
+            { key: `note:${one.id}`, passage: passage(16), text: 'An earlier draft of one.', at },
+            { key: `note:${two.id}`, passage: passage(17), text: 'Two’s own draft — untouched.', at: at + 1 },
+            { key: `new:${JOHN}:3:18-18`, passage: passage(18), text: 'A new note’s draft.', at: at + 2 },
+        ],
+    });
+    return { one, two, raw };
+}
+
+test('a refused write on Keep for later keeps the editor open with the text, every draft as it was', async () => {
+    const { two, raw } = await twoNotesWithDrafts();
+    await withApp({ storage: { [DRAFTS_KEY]: raw } }, async (app) => {
+        await select(app, 16);
+        await openEditor(app, 'edit');
+        assert.ok(offerShown(app), 'the earlier draft is offered');
+        await type(app, 'New words for one, not yet kept.');
+        const allow = refuseWrites(app, DRAFTS_KEY);
+        await cancelWith(app, 'note-keep-later');
+        assert.ok(panelOpen(app), 'the editor stays open');
+        assert.equal(input(app).value, 'New words for one, not yet kept.', 'with the text as typed');
+        assert.ok(el(app, 'note-discard').hidden, 'the prompt went');
+        assert.ok(!el(app, 'note-buttons').hidden, 'Save, Cancel and Delete are back');
+        assert.equal(el(app, 'note-error').textContent, NOT_KEPT);
+        assert.equal(el(app, 'note-error').getAttribute('role'), 'alert');
+        assert.ok(noticeShown(app));
+        assert.equal(app.document.activeElement, el(app, 'note-copy-text'), 'focus on Copy text');
+        assert.equal(app.window.localStorage.getItem(DRAFTS_KEY), raw, 'every draft kept before, byte for byte');
+
+        // Copy text copies the text exactly, and says so; a refused copy says so.
+        app.click(el(app, 'note-copy-text'));
+        await settle();
+        assert.equal(app.clipboardWrites.at(-1), 'New words for one, not yet kept.');
+        assert.equal(el(app, 'note-copy-status').textContent, 'Copied your text.');
+        app.setClipboard('reject');
+        app.click(el(app, 'note-copy-text'));
+        await settle();
+        assert.match(el(app, 'note-copy-status').textContent, /^Couldn’t copy the text: ./);
+        app.setClipboard('ok');
+        // Copy text is one of the editor's Tab stops.
+        const stops = [...el(app, 'note-panel').querySelectorAll('textarea, button, summary')]
+            .filter((b) => !b.closest('[hidden]'));
+        assert.ok(stops.includes(el(app, 'note-copy-text')));
+
+        // Storage works again: Keep for later closes, and the text is offered on reopening.
+        allow();
+        await cancelWith(app, 'note-keep-later');
+        assert.ok(!panelOpen(app));
+        await openEditor(app, 'edit');
+        assert.ok(offerShown(app));
+        assert.ok(!noticeShown(app), 'a new opening starts without the notice');
+        app.click(el(app, 'note-draft-restore'));
+        await settle();
+        assert.equal(input(app).value, 'New words for one, not yet kept.');
+        assert.ok(kept(app).some((d) => d.key === `note:${two.id}` && d.text === 'Two’s own draft — untouched.'));
+        assert.ok(kept(app).some((d) => d.key === `new:${JOHN}:3:18-18` && d.text === 'A new note’s draft.'));
+    });
+});
+
+test('an autosave that can’t be kept says so once, never takes focus, and goes once one is kept', async () => {
+    const { one, two, raw } = await twoNotesWithDrafts();
+    await withApp({ storage: { [DRAFTS_KEY]: raw } }, async (app) => {
+        await select(app, 16);
+        await openEditor(app, 'edit');
+        const allow = refuseWrites(app, DRAFTS_KEY);
+        let changes = 0;
+        new app.window.MutationObserver(() => changes++).observe(el(app, 'note-error'), {
+            childList: true, characterData: true, subtree: true,
+        });
+        await type(app, 'Typed while the disk is full.');
+        await pause();
+        assert.equal(el(app, 'note-error').textContent, NOT_KEPT, 'said');
+        assert.ok(noticeShown(app));
+        assert.equal(app.document.activeElement, input(app), 'focus stays in the text box');
+        assert.equal(app.window.localStorage.getItem(DRAFTS_KEY), raw, 'every draft kept before, byte for byte');
+        const said = changes;
+        assert.ok(said > 0);
+        // More typing, more failed pauses, and a blur: said once, not again.
+        await type(app, 'Typed while the disk is full. And more.');
+        await pause();
+        input(app).blur();
+        input(app).focus();
+        assert.equal(changes, said, 'not announced again');
+        assert.equal(el(app, 'note-error').textContent, NOT_KEPT);
+        assert.equal(app.window.localStorage.getItem(DRAFTS_KEY), raw);
+
+        // A later pause that keeps it: the notice goes.
+        allow();
+        await type(app, 'Typed while the disk is full. And more. Kept now.');
+        await pause();
+        assert.equal(el(app, 'note-error').textContent, '');
+        assert.ok(!noticeShown(app));
+        assert.equal(kept(app).find((d) => d.key === `note:${one.id}`).text, 'Typed while the disk is full. And more. Kept now.');
+        assert.equal(kept(app).find((d) => d.key === `note:${two.id}`).text, 'Two’s own draft — untouched.');
+    });
+});
+
+test('with local storage really full, Keep for later keeps the editor open and loses nothing', async () => {
+    const [note] = await seed([[16, 16, 'Loved.']]);
+    const earlier = JSON.stringify({
+        drafts: [{ key: `new:${JOHN}:3:18-18`, passage: { book: JOHN, chapter: 3, start: 18, end: 18 }, text: 'Kept before.', at: Date.now() - 60_000 }],
+    });
+    await withApp({ storage: { [DRAFTS_KEY]: earlier } }, async (app) => {
+        await select(app, 16);
+        await openEditor(app, 'edit');
+        const long = 'A long second thought. '.repeat(178).slice(0, 4096);
+        await type(app, long);
+        // Fill the disposable store, leaving 75 code units: no setItem stub.
+        const store = app.window.localStorage;
+        let used = 0;
+        for (let i = 0; i < store.length; i++) used += store.key(i).length + store.getItem(store.key(i)).length;
+        store.setItem('filler', 'x'.repeat(5_000_000 - used - 'filler'.length - 75));
+        await cancelWith(app, 'note-keep-later');
+        assert.ok(panelOpen(app), 'the editor stays open');
+        assert.equal(input(app).value, long);
+        assert.equal(el(app, 'note-error').textContent, NOT_KEPT);
+        assert.equal(store.getItem(DRAFTS_KEY), earlier, 'the earlier draft, byte for byte');
+
+        store.removeItem('filler');
+        await cancelWith(app, 'note-keep-later');
+        assert.ok(!panelOpen(app), 'room again: Keep for later closes');
+        assert.deepEqual(keptTexts(app), [[`new:${JOHN}:3:18-18`, 'Kept before.'], [`note:${note.id}`, long]]);
+        await openEditor(app, 'edit');
+        app.click(el(app, 'note-draft-restore'));
+        await settle();
+        assert.equal(input(app).value, long, 'offered, exactly');
+    });
+});
+
+test('drafts kept in a form that can’t be read are moved aside, never destroyed', async () => {
+    await seed([]);
+    const unreadable = '{"drafts": "not a list of drafts"';
+    await withApp({ storage: { [DRAFTS_KEY]: unreadable } }, async (app) => {
+        await select(app, 16);
+        await openEditor(app, 'add');
+        // Moving it aside refused: nothing replaces it, and the editor says so.
+        const allow = refuseWrites(app, UNREADABLE_KEY);
+        await type(app, 'A first thought.');
+        await cancelWith(app, 'note-keep-later');
+        assert.ok(panelOpen(app));
+        assert.equal(el(app, 'note-error').textContent, NOT_KEPT);
+        assert.equal(app.window.localStorage.getItem(DRAFTS_KEY), unreadable);
+        assert.equal(app.window.localStorage.getItem(UNREADABLE_KEY), null);
+        // Allowed: moved aside, exactly, then the draft kept in its place.
+        allow();
+        await cancelWith(app, 'note-keep-later');
+        assert.ok(!panelOpen(app));
+        assert.equal(app.window.localStorage.getItem(UNREADABLE_KEY), unreadable);
+        assert.deepEqual(keptTexts(app), [[`new:${JOHN}:3:16-16`, 'A first thought.']]);
+    });
+});
+
+test('Discard and Save still forget the draft; a forgetting that fails is logged, and the editor carries on', async () => {
+    const [note] = await seed([[16, 16, 'Loved.']]);
+    await withApp({}, async (app) => {
+        await select(app, 16);
+        await openEditor(app, 'edit');
+        await type(app, 'Thrown away.');
+        await pause();
+        assert.deepEqual(keptTexts(app), [[`note:${note.id}`, 'Thrown away.']]);
+        const allow = refuseWrites(app, DRAFTS_KEY);
+        const errors = app.consoleErrors.length;
+        await cancelWith(app, 'note-discard-yes');
+        assert.ok(!panelOpen(app), 'Discard closes');
+        assert.ok(app.consoleErrors.length > errors, 'the failure is logged');
+        assert.ok(!JSON.stringify(app.consoleErrors.slice(errors)).includes('Thrown away'), 'never the text');
+        allow();
+        await openEditor(app, 'edit');
+        await type(app, 'Saved at last.');
+        await pause();
+        const before = app.calls.length;
+        app.click(el(app, 'note-save'));
+        await app.until(() => !panelOpen(app), 'the editor to close');
+        await app.idle(before);
+        assert.deepEqual(keptTexts(app), []);
+    });
+});

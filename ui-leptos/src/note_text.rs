@@ -84,6 +84,12 @@ pub const STILL_WRITING: &str =
 /// The local storage key every draft is kept under, as one list.
 pub const DRAFTS_KEY: &str = "gospel-getter-note-drafts";
 
+/// Where what [`DRAFTS_KEY`] held is moved when it can't be read as
+/// drafts, before a draft is kept in its place: one slot, the latest
+/// moved. Never read back by the app; it's there so no text a reader typed
+/// is ever thrown away unseen.
+pub const UNREADABLE_DRAFTS_KEY: &str = "gospel-getter-note-drafts-unreadable";
+
 /// How long after the last key the text is kept as a draft, in
 /// milliseconds (and at once when the text box loses focus, the window is
 /// hidden or left, or the editor closes keeping it).
@@ -193,6 +199,28 @@ impl Drafts {
         self.drafts.len() != before
     }
 
+    /// The drafts that are edits of saved notes, kept within
+    /// [`DRAFT_DAYS`] of `now` (or in the future, see `within_days`), in
+    /// Bible order: what replacing every note would lose, since a draft
+    /// follows its note's id and the replaced notes come back under new
+    /// ones. New notes' drafts follow their verses, and stay.
+    pub fn edits(&self, now: f64) -> Vec<&Draft> {
+        let mut edits: Vec<&Draft> = self
+            .drafts
+            .iter()
+            .filter(|d| note_of(&d.key).is_some() && within_days(d.at, now))
+            .collect();
+        edits.sort_by_key(|d| {
+            (
+                d.passage.book,
+                d.passage.chapter,
+                d.passage.start,
+                d.passage.end,
+            )
+        });
+        edits
+    }
+
     /// The draft to offer when the editor opens with `key` on `passage`,
     /// the note saying `saved` (nothing, for a new note): one kept within
     /// [`DRAFT_DAYS`] (or in the future, see `within_days`) on the same
@@ -228,6 +256,18 @@ pub fn ago(elapsed_ms: f64) -> String {
 /// What the editor says when it opens with a draft to offer, kept at `at`.
 pub fn draft_offer(at: f64, now: f64) -> String {
     format!("You have unsaved text from {}.", ago(now - at))
+}
+
+/// Said in the open editor when what's typed couldn't be kept as a draft
+/// (local storage full, or refusing): the text is only in the editor.
+pub const NOT_KEPT: &str = "This text couldn\u{2019}t be kept for later on this computer. Save the note, or copy the text before you close it.";
+
+/// What's said once Copy text has copied the editor's text.
+pub const TEXT_COPIED: &str = "Copied your text.";
+
+/// What's said when Copy text couldn't, with why.
+pub fn copy_text_failed(error: &str) -> String {
+    format!("Couldn\u{2019}t copy the text: {error}")
 }
 
 #[cfg(test)]
@@ -496,6 +536,59 @@ mod tests {
             ["note:2", "new:43:3:16-18"]
         );
         assert!(!drafts.keep_notes(&[2]));
+    }
+
+    /// The edits of saved notes are what replacing every note would
+    /// lose; new notes' drafts aren't among them, nor drafts too old to be
+    /// offered. In Bible order, two notes on one verse each counted.
+    #[test]
+    fn the_edits_of_saved_notes_are_listed_in_bible_order() {
+        let mut drafts = Drafts::default();
+        let romans = DraftPassage {
+            book: 45,
+            chapter: 8,
+            start: 28,
+            end: 28,
+        };
+        drafts.put(Draft {
+            passage: romans,
+            ..draft("note:9", "later in the Bible", NOW - 3000.0)
+        });
+        drafts.put(draft("note:2", "first note on John 3", NOW - 2000.0));
+        drafts.put(draft("note:4", "second note on John 3", NOW - 1000.0));
+        drafts.put(draft("new:43:3:16-18", "a new note", NOW));
+        drafts
+            .drafts
+            .push(draft("note:5", "too old", NOW - 30.0 * DAY_MS - 1.0));
+        let edits: Vec<(&str, &str)> = drafts
+            .edits(NOW)
+            .iter()
+            .map(|d| (d.key.as_str(), d.text.as_str()))
+            .collect();
+        assert_eq!(
+            edits,
+            [
+                ("note:2", "first note on John 3"),
+                ("note:4", "second note on John 3"),
+                ("note:9", "later in the Bible"),
+            ]
+        );
+        assert!(Drafts::default().edits(NOW).is_empty());
+    }
+
+    /// The editor's words when a draft can't be kept, and Copy text's.
+    #[test]
+    fn a_draft_not_kept_says_so_and_copy_text_says_how_it_went() {
+        assert_eq!(
+            NOT_KEPT,
+            "This text couldn\u{2019}t be kept for later on this computer. Save the note, or copy the text before you close it."
+        );
+        assert_eq!(TEXT_COPIED, "Copied your text.");
+        assert_eq!(
+            copy_text_failed("The request is not allowed"),
+            "Couldn\u{2019}t copy the text: The request is not allowed"
+        );
+        assert_ne!(UNREADABLE_DRAFTS_KEY, DRAFTS_KEY);
     }
 
     #[test]

@@ -2284,6 +2284,19 @@ body {
     display: none;
 }
 
+/* Copy text, beside the notice that a draft couldn't be kept. */
+.note-not-kept:not([hidden]) {
+    display: flex;
+}
+
+.note-not-kept {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+    margin-top: 0.4rem;
+    font-size: 0.85rem;
+}
+
 .note-length {
     font-size: 0.75rem;
     color: var(--text-dim);

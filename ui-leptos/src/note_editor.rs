@@ -27,6 +27,12 @@
 //! Restore and Discard; it never puts the draft in the text box by itself,
 //! and never saves it without Save.
 //!
+//! A draft that can't be kept (local storage full, or refusing) is never
+//! let go of quietly: the editor stays open with the text (Keep for later
+//! doesn't close it), says so once, and offers Copy text; what was kept
+//! before stays exactly as it was. The notice goes once a draft is kept
+//! again, or the note is saved.
+//!
 //! An open editor is never replaced while it holds something the reader
 //! would lose: text changed from what it opened with (typed since the last
 //! draft was kept, or not), or a save or delete still on its way. A request
@@ -61,7 +67,9 @@ use crate::card::{self, NoteDone};
 use crate::dom::{self, focus, storage};
 use crate::dto::{AddNoteArgs, DeleteNoteArgs, KeepFindingArgs, UpdateNoteArgs};
 use crate::ipc;
-use crate::note_text::{self, DRAFTS_KEY, Draft, DraftPassage, Drafts, Passage};
+use crate::note_text::{
+    self, DRAFTS_KEY, Draft, DraftPassage, Drafts, Passage, UNREADABLE_DRAFTS_KEY,
+};
 
 /// What the editor needs from the card to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,57 +167,96 @@ fn now() -> f64 {
     js_sys::Date::now()
 }
 
-/// Every draft kept; none if there are none, or what's kept can't be read.
-fn read_drafts() -> Drafts {
-    storage()
-        .and_then(|s| s.get_item(DRAFTS_KEY).ok().flatten())
-        .and_then(|text| js_sys::JSON::parse(&text).ok())
-        .and_then(|value| serde_wasm_bindgen::from_value(value).ok())
-        .unwrap_or_default()
+/// What local storage holds under [`DRAFTS_KEY`].
+enum Stored {
+    Nothing,
+    Drafts(Drafts),
+    /// Something that can't be read as drafts (not JSON, or not their
+    /// shape), as it's written: moved aside before anything replaces it.
+    Unreadable(String),
 }
 
-/// Keeps `drafts`. Should local storage be full, the oldest go until they
-/// fit.
-fn write_drafts(mut drafts: Drafts) {
-    let Some(storage) = storage() else {
-        return;
+/// What's kept under [`DRAFTS_KEY`]; an error when local storage refuses
+/// to say (or there's none), which is a failure to keep, never "none".
+fn read_stored() -> Result<Stored, JsValue> {
+    let storage = storage().ok_or_else(|| JsValue::from_str("local storage is not available"))?;
+    let Some(text) = storage.get_item(DRAFTS_KEY)? else {
+        return Ok(Stored::Nothing);
     };
-    loop {
-        if drafts.drafts.is_empty() {
-            let _ = storage.remove_item(DRAFTS_KEY);
-            return;
-        }
-        let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-        let written = drafts
-            .serialize(&serializer)
-            .map_err(JsValue::from)
-            .and_then(|value| js_sys::JSON::stringify(&value))
-            .and_then(|json| storage.set_item(DRAFTS_KEY, &String::from(json)));
-        match written {
-            Ok(()) => return,
-            Err(e) => {
-                ipc::log_error("A note draft couldn't be kept; dropping the oldest", &e);
-                drafts.drafts.remove(0);
-            }
-        }
+    let drafts = js_sys::JSON::parse(&text)
+        .ok()
+        .and_then(|value| serde_wasm_bindgen::from_value::<Drafts>(value).ok());
+    Ok(drafts.map_or(Stored::Unreadable(text), Stored::Drafts))
+}
+
+/// Every draft kept, for offering one: none if local storage holds none,
+/// can't be read, or what it holds can't be read as drafts.
+fn read_drafts() -> Drafts {
+    match read_stored() {
+        Ok(Stored::Drafts(drafts)) => drafts,
+        _ => Drafts::default(),
     }
+}
+
+/// Keeps `drafts` in place of what's kept, in one write: if it fails
+/// (local storage full, or refusing) what was kept stays exactly as it was.
+/// No draft is ever dropped to make room, so typing in one note can't cost
+/// another its draft. None left: the key goes.
+fn write_drafts(drafts: &Drafts) -> Result<(), JsValue> {
+    let storage = storage().ok_or_else(|| JsValue::from_str("local storage is not available"))?;
+    if drafts.drafts.is_empty() {
+        return storage.remove_item(DRAFTS_KEY);
+    }
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    let json = drafts
+        .serialize(&serializer)
+        .map_err(JsValue::from)
+        .and_then(|value| js_sys::JSON::stringify(&value))?;
+    storage.set_item(DRAFTS_KEY, &String::from(json))
 }
 
 /// Changes the drafts with `change`, dropping those too old or too many,
 /// and keeps them if anything changed (`change` says whether it did).
-fn change_drafts(change: impl FnOnce(&mut Drafts) -> bool) {
-    let mut drafts = read_drafts();
+/// Something unreadable kept is moved to [`UNREADABLE_DRAFTS_KEY`] first;
+/// if that fails, nothing is written. An error is a failure to keep: what
+/// was kept is as it was.
+fn change_drafts(change: impl FnOnce(&mut Drafts) -> bool) -> Result<(), JsValue> {
+    let (mut drafts, unreadable) = match read_stored()? {
+        Stored::Nothing => (Drafts::default(), None),
+        Stored::Drafts(drafts) => (drafts, None),
+        Stored::Unreadable(text) => (Drafts::default(), Some(text)),
+    };
     let pruned = drafts.prune(now());
-    if change(&mut drafts) || pruned {
-        write_drafts(drafts);
+    if !(change(&mut drafts) || pruned) {
+        return Ok(());
     }
+    if let Some(text) = unreadable {
+        storage()
+            .ok_or_else(|| JsValue::from_str("local storage is not available"))?
+            .set_item(UNREADABLE_DRAFTS_KEY, &text)?;
+    }
+    write_drafts(&drafts)
+}
+
+/// [`change_drafts`] where a failure costs the reader nothing they typed
+/// (a draft forgotten, or pruned): it's logged, and the page carries on.
+fn change_drafts_or_log(change: impl FnOnce(&mut Drafts) -> bool) {
+    if let Err(e) = change_drafts(change) {
+        ipc::log_error("The note drafts couldn't be updated", &e);
+    }
+}
+
+/// The drafts that are edits of saved notes (`Drafts::edits`), as kept
+/// now: what replacing every note would lose (the import dialog says so).
+pub fn edit_drafts() -> Vec<Draft> {
+    read_drafts().edits(now()).into_iter().cloned().collect()
 }
 
 /// Forgets the drafts of notes not among `ids`, every note there is: the
 /// Library calls this with each list of notes it loads, so a note deleted
 /// anywhere (or replaced by an import) takes its draft with it.
 pub fn keep_drafts_of(ids: &[i64]) {
-    change_drafts(|drafts| drafts.keep_notes(ids));
+    change_drafts_or_log(|drafts| drafts.keep_notes(ids));
 }
 
 /// The note being written or edited, while the editor is open.
@@ -252,6 +299,11 @@ struct Editor {
     error: RwSignal<String>,
     /// What the draft offer says.
     draft_line: RwSignal<String>,
+    /// Whether the editor says its text couldn't be kept as a draft
+    /// (`note_text::NOT_KEPT`, with Copy text).
+    not_kept: StoredValue<bool>,
+    /// What Copy text says it did.
+    copy_line: RwSignal<String>,
     overlay: NodeRef<html::Div>,
     panel: NodeRef<html::Div>,
     body: NodeRef<html::Div>,
@@ -260,6 +312,8 @@ struct Editor {
     draft_restore: NodeRef<html::Button>,
     draft_discard: NodeRef<html::Button>,
     input: NodeRef<html::Textarea>,
+    copy_box: NodeRef<html::Div>,
+    copy_button: NodeRef<html::Button>,
     length: NodeRef<html::P>,
     buttons: NodeRef<html::Div>,
     save: NodeRef<html::Button>,
@@ -362,33 +416,98 @@ impl Editor {
     /// Keeps the text as the note's draft now, or forgets the draft when
     /// there's nothing worth keeping (`note_text::worth_keeping`); only
     /// once something's been typed, while the editor is open and nothing
-    /// is being saved.
-    fn keep_draft(self) {
+    /// is being saved. Whether the text is safe to close on: kept, or
+    /// nothing to keep. When it can't be kept the editor says so (once,
+    /// however many pauses fail: see [`Self::set_not_kept`]), without
+    /// moving focus.
+    fn try_keep_draft(self) -> bool {
         self.cancel_draft_timer();
         if !self.is_open() || self.busy.get_value() {
-            return;
+            return true;
         }
         let Some((key, passage, initial)) = self.session.with_value(|s| {
             s.as_ref()
                 .filter(|s| s.typed)
                 .map(|s| (s.draft_key.clone(), s.draft_passage, s.initial.clone()))
         }) else {
-            return;
+            return true;
         };
         let text = self.text();
-        if note_text::worth_keeping(&text, &initial) {
-            change_drafts(|drafts| {
-                drafts.put(Draft {
-                    key,
-                    passage,
-                    text,
-                    at: now(),
-                });
-                true
-            });
-        } else {
-            change_drafts(|drafts| drafts.remove(&key));
+        if !note_text::worth_keeping(&text, &initial) {
+            // Nothing typed is lost if this fails: the old draft stays.
+            change_drafts_or_log(|drafts| drafts.remove(&key));
+            return true;
         }
+        let kept = change_drafts(|drafts| {
+            drafts.put(Draft {
+                key,
+                passage,
+                text,
+                at: now(),
+            });
+            true
+        });
+        if let Err(e) = &kept
+            && !self.not_kept.get_value()
+        {
+            ipc::log_error("A note draft couldn't be kept", e);
+        }
+        self.set_not_kept(kept.is_err());
+        kept.is_ok()
+    }
+
+    /// [`Self::try_keep_draft`], for the timer and the events that keep the
+    /// text as it is: a failure is said in the editor.
+    fn keep_draft(self) {
+        self.try_keep_draft();
+    }
+
+    /// Says, or stops saying, that the text couldn't be kept as a draft,
+    /// with Copy text beside it. Only a change is written, so the alert is
+    /// read out once when it begins, not at every pause that fails again.
+    fn set_not_kept(self, not_kept: bool) {
+        if self.not_kept.get_value() == not_kept {
+            return;
+        }
+        self.not_kept.set_value(not_kept);
+        self.copy_line.set(String::new());
+        if let Some(copy_box) = self.copy_box.get() {
+            copy_box.set_hidden(!not_kept);
+        }
+        if not_kept {
+            self.error.set(note_text::NOT_KEPT.to_string());
+        } else if self.error.with_untracked(|e| e == note_text::NOT_KEPT) {
+            self.error.set(String::new());
+        }
+    }
+
+    /// Copy text: the text box's text, exactly, to the clipboard, within
+    /// the click or key press that asked (see `note_copy::write_text`);
+    /// it says how that went.
+    fn copy_text(self) {
+        let Some(id) = self.session.with_value(|s| s.as_ref().map(|s| s.id)) else {
+            return;
+        };
+        let written = crate::note_copy::write_text(&self.text());
+        spawn_local(async move {
+            let result = match written {
+                Ok(promise) => wasm_bindgen_futures::JsFuture::from(promise)
+                    .await
+                    .map(drop),
+                Err(e) => Err(e),
+            };
+            if !self.same_session(id) {
+                return;
+            }
+            match result {
+                Ok(()) => self.copy_line.set(note_text::TEXT_COPIED.to_string()),
+                Err(e) => {
+                    ipc::log_error("Failed to copy a note's text", &e);
+                    self.copy_line
+                        .set(note_text::copy_text_failed(&ipc::error_text(&e)));
+                }
+            }
+        });
     }
 
     /// Forgets the draft `key` of the editor's opening `id`: its note was
@@ -403,7 +522,7 @@ impl Editor {
                 }
             });
         }
-        change_drafts(|drafts| drafts.remove(key));
+        change_drafts_or_log(|drafts| drafts.remove(key));
     }
 
     fn show_draft_offer(self, offered: Option<&Draft>) {
@@ -466,7 +585,7 @@ impl Editor {
             }
         });
         self.show_draft_offer(None);
-        change_drafts(|drafts| {
+        change_drafts_or_log(|drafts| {
             let still = drafts
                 .drafts
                 .iter()
@@ -529,18 +648,10 @@ impl Editor {
         let draft_key = note_text::draft_key(request.note.as_ref().map(|n| n.id), draft_passage);
         // A draft unlike what's saved is offered; any other of this note's
         // (what's saved now, or on other verses) is forgotten.
-        let offered = {
-            let mut drafts = read_drafts();
-            let pruned = drafts.prune(now());
-            let offered = drafts
-                .offer(&draft_key, draft_passage, &initial, now())
-                .cloned();
-            let stale = offered.is_none() && drafts.remove(&draft_key);
-            if pruned || stale {
-                write_drafts(drafts);
-            }
-            offered
-        };
+        let offered = read_drafts()
+            .offer(&draft_key, draft_passage, &initial, now())
+            .cloned();
+        change_drafts_or_log(|drafts| offered.is_none() && drafts.remove(&draft_key));
         self.cancel_draft_timer();
         let code = request.code.to_uppercase();
         self.title.set(request.reference.clone());
@@ -564,6 +675,11 @@ impl Editor {
         }
         self.set_others(others);
         self.error.set(String::new());
+        self.not_kept.set_value(false);
+        self.copy_line.set(String::new());
+        if let Some(copy_box) = self.copy_box.get() {
+            copy_box.set_hidden(true);
+        }
         if let Some(input) = self.input.get() {
             input.set_value(&initial);
         }
@@ -664,15 +780,24 @@ impl Editor {
     }
 
     /// The discard prompt's Keep for later: the editor closes, the text
-    /// kept as the note's draft, offered when it's opened again.
+    /// kept as the note's draft, offered when it's opened again. If it
+    /// can't be kept, the editor stays open with the text, the prompt goes
+    /// (Save, Cancel and Delete are back), it says why, and focus goes to
+    /// Copy text.
     fn keep_for_later(self) {
         self.session.update_value(|s| {
             if let Some(s) = s {
                 s.typed = true;
             }
         });
-        self.keep_draft();
-        self.close();
+        if self.try_keep_draft() {
+            self.close();
+            return;
+        }
+        self.show_discard_prompt(false);
+        if let Some(copy) = self.copy_button.get() {
+            focus(&copy);
+        }
     }
 
     fn same_session(self, id: u64) -> bool {
@@ -737,6 +862,9 @@ impl Editor {
             };
             if result.is_ok() {
                 self.forget_draft(session.id, &session.draft_key);
+                if self.same_session(session.id) {
+                    self.set_not_kept(false);
+                }
             }
             if let Err(e) = result {
                 ipc::log_error("Failed to save the note", &e);
@@ -898,6 +1026,8 @@ pub fn NoteEditor() -> impl IntoView {
         others: RwSignal::new(Vec::new()),
         error: RwSignal::new(String::new()),
         draft_line: RwSignal::new(String::new()),
+        not_kept: StoredValue::new(false),
+        copy_line: RwSignal::new(String::new()),
         overlay: NodeRef::new(),
         panel: NodeRef::new(),
         body: NodeRef::new(),
@@ -906,6 +1036,8 @@ pub fn NoteEditor() -> impl IntoView {
         draft_restore: NodeRef::new(),
         draft_discard: NodeRef::new(),
         input: NodeRef::new(),
+        copy_box: NodeRef::new(),
+        copy_button: NodeRef::new(),
         length: NodeRef::new(),
         buttons: NodeRef::new(),
         save: NodeRef::new(),
@@ -1018,6 +1150,21 @@ pub fn NoteEditor() -> impl IntoView {
                     ></textarea>
                     <p id="note-length" class="note-length" aria-live="polite" node_ref=editor.length></p>
                     <p id="note-error" class="note-error" role="alert">{move || editor.error.get()}</p>
+                    <div id="note-not-kept" class="note-not-kept" hidden node_ref=editor.copy_box>
+                        <button
+                            type="button"
+                            id="note-copy-text"
+                            class="reader-mode-btn"
+                            aria-describedby="note-error"
+                            node_ref=editor.copy_button
+                            on:click=move |_| editor.copy_text()
+                        >
+                            "Copy text"
+                        </button>
+                        <span id="note-copy-status" class="note-copy-status" role="status">
+                            {move || editor.copy_line.get()}
+                        </span>
+                    </div>
                 </div>
                 <div id="note-buttons" class="modal-buttons note-buttons" node_ref=editor.buttons>
                     <button

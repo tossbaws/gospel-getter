@@ -22,6 +22,15 @@
 //! their state is read from them when it matters; the warning and the
 //! confirm button's label follow the add-or-replace choice within the
 //! change that made it.
+//!
+//! Replacing every note loses the reader's unsaved edits of saved notes:
+//! a draft follows its note's id (`note_text::draft_key`), and replaced
+//! notes come back under new ids. So while Replace is chosen for a file
+//! that holds notes and there are such drafts, the dialog says how many and
+//! where, offers to cancel and go to the first of them, and won't replace
+//! until "Remove my unsaved edits too" is ticked. A draft is never moved
+//! to another note, however alike their words: Add, Cancel or a failed
+//! import leave every draft as it was.
 
 use std::cell::Cell;
 
@@ -36,6 +45,7 @@ use crate::dom;
 use crate::dto::{ApplyImportArgs, CancelImportArgs, ImportChoice, ImportPreview, ImportResult};
 use crate::import_text;
 use crate::ipc;
+use crate::note_text::{Draft, DraftPassage};
 use crate::page;
 
 /// What the dialog shows: a preview to confirm, or why a file can't be
@@ -73,6 +83,17 @@ struct Import {
     /// (`import_text::permission`), if it's offered.
     permission_label: RwSignal<String>,
     error: RwSignal<String>,
+    /// The unsaved-edits warning (`import_text::drafts_warning`), its
+    /// button's label and its tick box's, while it's shown.
+    drafts_shown: RwSignal<bool>,
+    drafts_text: RwSignal<String>,
+    drafts_go_label: RwSignal<String>,
+    drafts_tick_label: RwSignal<String>,
+    /// The first passage with an unsaved edit, where its button goes.
+    drafts_first: StoredValue<Option<DraftPassage>>,
+    /// Replace is chosen with unsaved edits it would lose, and the reader
+    /// hasn't ticked to remove them: Import waits.
+    blocked: RwSignal<bool>,
     /// Import is under way, and can't be cancelled.
     confirming: RwSignal<bool>,
     /// The preview being shown, for the view.
@@ -88,6 +109,7 @@ struct Import {
     position: NodeRef<html::Input>,
     prefs: NodeRef<html::Input>,
     permission: NodeRef<html::Input>,
+    drafts_tick: NodeRef<html::Input>,
     warning: NodeRef<html::P>,
     confirm: NodeRef<html::Button>,
     cancel: NodeRef<html::Button>,
@@ -217,6 +239,9 @@ impl Import {
         if let Some(box_) = self.permission.get() {
             box_.set_checked(permission.is_some_and(|(_, ticked)| ticked));
         }
+        if let Some(box_) = self.drafts_tick.get() {
+            box_.set_checked(false);
+        }
         self.shown_preview.set(Some(preview.clone()));
         self.preview.set_value(Some((preview, raw_prefs)));
         self.shown.set(Shown::Preview);
@@ -253,6 +278,66 @@ impl Import {
         if let Some(confirm) = self.confirm.get() {
             confirm.set_text_content(Some(&label));
         }
+        let edits = if replace && preview.has_notes {
+            crate::note_editor::edit_drafts()
+        } else {
+            Vec::new()
+        };
+        self.show_drafts(&edits);
+    }
+
+    /// The unsaved-edits warning for `edits` (none: hidden), and whether
+    /// Import waits for its tick box.
+    fn show_drafts(self, edits: &[Draft]) {
+        self.drafts_first
+            .set_value(edits.first().map(|d| d.passage));
+        self.drafts_shown.set(!edits.is_empty());
+        if let Some(first) = edits.first() {
+            let mut references: Vec<String> = Vec::new();
+            for draft in edits {
+                let reference = reference_of(draft.passage);
+                if !references.contains(&reference) {
+                    references.push(reference);
+                }
+            }
+            self.drafts_text
+                .set(import_text::drafts_warning(edits.len(), &references));
+            self.drafts_go_label
+                .set(import_text::drafts_go_to(&reference_of(first.passage)));
+            self.drafts_tick_label
+                .set(import_text::drafts_tick(edits.len()).to_string());
+        }
+        self.update_blocked();
+    }
+
+    fn update_blocked(self) {
+        let ticked = self.drafts_tick.get().is_some_and(|t| t.checked());
+        self.blocked
+            .set(self.drafts_shown.get_untracked() && !ticked);
+    }
+
+    /// The unsaved-edits warning's button: the import is cancelled (as
+    /// Cancel cancels it) and the reader goes to the first passage with an
+    /// unsaved edit, its verses selected, so the card lists its notes and
+    /// their Edit offers the draft.
+    fn go_to_drafts(self) {
+        if self.confirming.get_untracked() {
+            return;
+        }
+        let Some(passage) = self.drafts_first.get_value() else {
+            return;
+        };
+        self.cancel();
+        crate::reader::open(
+            crate::pane::active(),
+            &crate::reader::OpenPassage {
+                book_id: passage.book,
+                chapter: passage.chapter,
+                verse_start: Some(passage.start),
+                verse_end: Some(passage.end),
+            },
+            JsValue::NULL,
+        );
     }
 
     fn set_warning(self, text: Option<String>) {
@@ -317,6 +402,9 @@ impl Import {
         }
         let replace =
             import_text::offers_choice(&preview) && self.replace.get().is_some_and(|r| r.checked());
+        if replace && self.blocked.get_untracked() {
+            return;
+        }
         let restore_position =
             preview.position.is_some() && self.position.get().is_some_and(|p| p.checked());
         let has_prefs = !Self::preferences_described(&preview).is_empty();
@@ -435,6 +523,12 @@ pub fn ImportDialog() -> impl IntoView {
         prefs_label: RwSignal::new(String::new()),
         permission_label: RwSignal::new(String::new()),
         error: RwSignal::new(String::new()),
+        drafts_shown: RwSignal::new(false),
+        drafts_text: RwSignal::new(String::new()),
+        drafts_go_label: RwSignal::new(String::new()),
+        drafts_tick_label: RwSignal::new(String::new()),
+        drafts_first: StoredValue::new(None),
+        blocked: RwSignal::new(false),
         confirming: RwSignal::new(false),
         shown_preview: RwSignal::new(None),
         preview: StoredValue::new_local(None),
@@ -445,6 +539,7 @@ pub fn ImportDialog() -> impl IntoView {
         position: NodeRef::new(),
         prefs: NodeRef::new(),
         permission: NodeRef::new(),
+        drafts_tick: NodeRef::new(),
         warning: NodeRef::new(),
         confirm: NodeRef::new(),
         cancel: NodeRef::new(),
@@ -489,12 +584,13 @@ pub fn ImportDialog() -> impl IntoView {
                 }
                 node_ref=import.panel
                 on:change=move |ev: web_sys::Event| {
-                    let mode = ev
+                    let input = ev
                         .target()
-                        .and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlInputElement>(t).ok())
-                        .is_some_and(|input| input.name() == "import-mode");
-                    if mode {
+                        .and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlInputElement>(t).ok());
+                    if input.as_ref().is_some_and(|input| input.name() == "import-mode") {
                         import.update_mode();
+                    } else if input.is_some_and(|input| input.id() == "import-drafts-tick") {
+                        import.update_blocked();
                     }
                 }
             >
@@ -547,6 +643,34 @@ pub fn ImportDialog() -> impl IntoView {
                     </label>
                 </fieldset>
                 <p id="import-replace-warning" class="import-warning" hidden node_ref=import.warning></p>
+                <div
+                    id="import-drafts"
+                    class="import-drafts"
+                    hidden=move || invalid() || !import.drafts_shown.get()
+                >
+                    <p id="import-drafts-warning" class="import-warning">
+                        {move || import.drafts_text.get()}
+                    </p>
+                    <button
+                        type="button"
+                        id="import-drafts-go"
+                        class="reader-mode-btn"
+                        disabled=busy
+                        on:click=move |_: MouseEvent| import.go_to_drafts()
+                    >
+                        {move || import.drafts_go_label.get()}
+                    </button>
+                    <label id="import-drafts-option" class="import-option">
+                        <input
+                            type="checkbox"
+                            id="import-drafts-tick"
+                            disabled=busy
+                            node_ref=import.drafts_tick
+                        />
+                        " "
+                        <span id="import-drafts-tick-label">{move || import.drafts_tick_label.get()}</span>
+                    </label>
+                </div>
                 <label
                     id="import-position-option"
                     class="import-option"
@@ -594,7 +718,8 @@ pub fn ImportDialog() -> impl IntoView {
                         id="import-confirm"
                         class="import-confirm"
                         hidden=invalid
-                        disabled=busy
+                        disabled=move || busy() || import.blocked.get()
+                        aria-describedby=move || import.blocked.get().then_some("import-drafts-warning")
                         node_ref=import.confirm
                         on:click=move |_: MouseEvent| import.confirm()
                     >
@@ -614,4 +739,10 @@ pub fn ImportDialog() -> impl IntoView {
             </div>
         </div>
     }
+}
+
+/// "John 3:16", or "John 3:16–18": a draft's passage, as the card names it.
+fn reference_of(passage: DraftPassage) -> String {
+    let book = crate::page::book_name(passage.book).unwrap_or_else(|| "?".to_string());
+    crate::card_text::reference(&book, passage.chapter, passage.start, passage.end)
 }
