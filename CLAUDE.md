@@ -22,6 +22,11 @@ Gospel Getter is a Tauri 2 Bible reader. The Rust backend lives in `src-tauri/`,
 - Use the `biblical-text-integrity` skill (`.claude/skills/biblical-text-integrity/`) for any work that touches Bible text: seed data, ingestion, translations, verse rendering.
 - Never alter verse wording for any reason, including cleanup or fixing an apparent typo in a source dataset.
 
+## Tests
+
+- Before deleting or loosening a test, name the failure it guards and the test that still catches it, then cause that failure and see that test fail for that reason. If none does, keep it. A different platform, state or failure path isn't a duplicate.
+- A harmless edit (a comment, attribute order, an unrelated number) shouldn't fail a test. Check what the reader gets where the page can be loaded (jsdom, the GUI suite); match source text only where the source is the contract.
+
 ## Comments
 
 - Comments explain why: the reason, alternatives that were rejected, the incident behind a rule, invariants, and couplings between files ("move both together; X's test fails if they differ").
