@@ -1517,11 +1517,15 @@ body {
     font-weight: bold;
 }
 
-/* The palette's groups: Go to, Commands, Verses, each under a
-   small heading. Focus stays in the box; the active option is
+/* The palette's groups: Go to, Commands, Verses (or the book being
+   read's, then the rest of the Bible's), each under a small heading. Focus stays in the box; the active option is
    tinted and edged like a hovered one. */
 .palette-group + .palette-group {
     margin-top: 0.4rem;
+}
+
+.palette-group.is-book + .palette-group.is-rest {
+    margin-top: 0.9rem;
 }
 
 .palette-group-label {
@@ -1592,11 +1596,14 @@ body {
 
 .search-command:hover,
 .search-command.is-active,
+.search-book-more:hover,
+.search-book-more.is-active,
 .search-result.is-active {
     background: rgba(var(--accent-rgb), 0.12);
 }
 
 .search-command.is-active,
+.search-book-more.is-active,
 .search-result.is-active {
     box-shadow: inset 3px 0 0 var(--accent);
 }
@@ -1648,6 +1655,23 @@ body {
     font-size: max(11px, calc(0.75rem * var(--ui-scale)));
     font-weight: bold;
     color: var(--accent);
+}
+
+/* The row after the book's verses that shows more of them. */
+.search-book-more {
+    font-family: var(--font-ui);
+    font-size: max(11px, calc(0.9rem * var(--ui-scale)));
+    font-weight: bold;
+    line-height: 1.4;
+    color: var(--accent);
+    padding: 0.5rem 0.6rem;
+    cursor: pointer;
+}
+
+/* On the tint the accent alone isn't AA in Classic Light. */
+.search-book-more:hover,
+.search-book-more.is-active {
+    color: color-mix(in srgb, var(--accent) 85%, var(--text));
 }
 
 .search-text mark,

@@ -1,8 +1,9 @@
 //! Checks 17 to 19: search and the command palette, which the Rust pieces
 //! (ui-leptos) took over from the page's JavaScript, each through the real
-//! UI. A word is searched (the verses come with the word marked), Show
-//! more adds the next page (the status line counts them) and a result
-//! opens its verse, the box out of the way (17); a reference typed is
+//! UI. A word is searched (the verses come with the word marked, the book
+//! being read's first), the row after those shows the rest of them, Show
+//! more adds the next page of the rest of the Bible's (the status line
+//! counts them) and a result opens its verse, the box out of the way (17); a reference typed is
 //! offered as Go to and Enter goes there (18); and a command typed after
 //! ">" runs as its own control would, focus back where it goes (19).
 //!
@@ -20,7 +21,7 @@ use super::{DESCRIBE_JS, Run, VISIBLE_JS};
 
 /// The search's and the palette's screenshots: in Chi Rho (checks 17 to
 /// 19), and in Vellum (with check 4's).
-pub(super) const SEARCH_SHOTS: [&str; 7] = [
+pub(super) const SEARCH_SHOTS: [&str; 8] = [
     "17-search-results-chi-rho.png",
     "17-search-show-more-chi-rho.png",
     "17-search-show-more-small-chi-rho.png",
@@ -28,11 +29,17 @@ pub(super) const SEARCH_SHOTS: [&str; 7] = [
     "19-palette-command-chi-rho.png",
     "17-search-show-more-vellum.png",
     "19-palette-command-vellum.png",
+    "17-search-book-more-chi-rho.png",
 ];
 
 /// The word check 17 searches for: in every bundled translation, on more
-/// than two pages of results.
+/// than two pages of results outside [`BOOK`], and in it more than the 5
+/// verses shown first but on less than a page more.
 const WORD: &str = "light";
+
+/// The book it's searched from, and where in it.
+const BOOK: &str = "Psalms";
+const BOOK_CHAPTER: &str = "Psalms 23";
 
 /// The app's smallest window height (tauri.conf.json `minHeight`).
 const SMALLEST_HEIGHT: u32 = 480;
@@ -51,6 +58,9 @@ const BOX_JS: &str = "const panel = document.getElementById('search-panel');
              groups: [...document.querySelectorAll('#search-results [role=\"group\"]')]
                  .map((g) => document.getElementById(g.getAttribute('aria-labelledby')).textContent),
              refs: results.map((r) => r.querySelector('.search-ref').textContent),
+             bookRefs: [...document.querySelectorAll('#search-results [aria-labelledby=\"palette-group-book\"] .search-ref')]
+                 .map((r) => r.textContent),
+             bookMore: (document.querySelector('#search-results .search-book-more') || { textContent: null }).textContent,
              marks: results.map((r) => [...r.querySelectorAll('.search-text mark')].map((m) => m.textContent)),
              active: active ? document.getElementById(active).textContent.trim() : null,
              activeKey: active ? document.getElementById(active).dataset.key : null,
@@ -144,13 +154,19 @@ impl Run<'_> {
             .await
     }
 
-    /// Waits for the first page of [`WORD`]'s results: 50 verses, each with
-    /// the word marked, and the status line saying how many of how many.
+    /// Waits for the first page of [`WORD`]'s results, searched from
+    /// [`BOOK`]: its 5 first verses with the row for more, then 50 of the
+    /// rest of the Bible's, each with the word marked, and the status line
+    /// saying how many of how many.
     async fn word_results(&self) -> Result<Value> {
         self.box_is(
-            &format!("50 verses with \"{WORD}\" marked, and the count"),
+            &format!("5 verses in {BOOK} and 50 in the rest, \"{WORD}\" marked, and the count"),
             &format!(
-                "seen.refs.length === 50 && /^[\\d,]+ verses in the [A-Z]+, showing 50\\.$/.test(seen.status)
+                "seen.refs.length === 55 && /^[\\d,]+ verses in the [A-Z]+, \\d+ in {BOOK}, showing 55\\.$/.test(seen.status)
+                 && /^In {BOOK} \\(\\d+\\)$/.test(seen.groups.at(-2)) && /^Rest of the Bible \\([\\d,]+\\)$/.test(seen.groups.at(-1))
+                 && seen.bookRefs.length === 5 && seen.bookRefs.every((r) => r.startsWith('{BOOK} '))
+                 && seen.refs.slice(5).every((r) => !r.startsWith('{BOOK} '))
+                 && /^Show \\d+ more in {BOOK} \\(of \\d+\\)$/.test(seen.bookMore)
                  && seen.marks.every((m) => m.length > 0 && m.every((w) => w.toLowerCase() === '{WORD}'))
                  && seen.more"
             ),
@@ -209,6 +225,7 @@ impl Run<'_> {
     /// end (with a screenshot), and the window put back. Evidence only: a
     /// window that can't be resized here says so.
     async fn show_more_at_smallest_height(&mut self) -> Result<String> {
+        self.go_to(BOOK_CHAPTER, BOOK_CHAPTER).await?;
         let rect = self.ui.driver().get_window_rect().await?;
         let resized = self
             .ui
@@ -265,7 +282,56 @@ impl Run<'_> {
         ))
     }
 
-    /// Check 17: a word searched, Show more, a result opened.
+    /// The row after the book's verses, reached with ↓ and run with Enter:
+    /// the rest of the book's come in its place, the box stays open, and the
+    /// first of them is the active option. How many verses show then.
+    async fn more_in_book(&mut self, first: &Value) -> Result<(usize, String)> {
+        for _ in 0..6 {
+            self.ui.press("press ↓", Key::Down).await?;
+        }
+        let row = self
+            .box_is(
+                "the row for more of the book's verses to be the active option",
+                "seen.activeKey === 'more:book' && seen.active === seen.bookMore",
+            )
+            .await?;
+        self.shot(
+            "screenshot: the row for more of the book's verses, Chi Rho",
+            SEARCH_SHOTS[7],
+        )
+        .await;
+        self.ui
+            .press("press Enter (show more of the book's)", Key::Enter)
+            .await?;
+        let seen = self
+            .box_is(
+                "the rest of the book's verses in its place, the first of them active",
+                &format!(
+                    "seen.open && seen.focus === '#search-input' && seen.bookMore === null
+                     && seen.groups.at(-2) === `In {BOOK} (${{seen.bookRefs.length}})` && seen.bookRefs.length > 5
+                     && seen.refs.length === seen.bookRefs.length + 50
+                     && new Set(seen.refs).size === seen.refs.length
+                     && seen.active.startsWith(seen.bookRefs[5])
+                     && seen.status.endsWith(`, ${{seen.bookRefs.length}} in {BOOK}, showing ${{seen.refs.length}}.`)"
+                ),
+            )
+            .await?;
+        let shown = seen["refs"].as_array().map_or(0, Vec::len);
+        let count = |of: &Value| of["bookRefs"].as_array().map_or(0, Vec::len);
+        Ok((
+            shown,
+            format!(
+                "\"{}\", with ↓ and Enter: {} verses in {BOOK} after the first {}, \"{}\"",
+                row["active"].as_str().unwrap_or_default(),
+                count(&seen) - count(first),
+                count(first),
+                seen["status"].as_str().unwrap_or_default()
+            ),
+        ))
+    }
+
+    /// Check 17: a word searched from a known book, the book's own Show
+    /// more, the list's, a result opened.
     pub(super) async fn search_word(&mut self) -> Result<String> {
         let mut said = Vec::new();
         self.plain_reading().await?;
@@ -285,23 +351,29 @@ impl Run<'_> {
             "⌕ opens the box, focus in it: \"{}\"",
             empty["status"].as_str().unwrap_or_default()
         ));
+        self.close_search().await?;
 
+        self.go_to(BOOK_CHAPTER, BOOK_CHAPTER).await?;
+        self.open_search_by_key().await?;
         self.type_in_box(WORD).await?;
         let first = self.word_results().await?;
-        let first_refs: Vec<String> = first["refs"]
-            .as_array()
-            .map(|r| {
-                r.iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let refs_of = |seen: &Value| -> Vec<String> {
+            seen["refs"]
+                .as_array()
+                .map(|r| {
+                    r.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let first_refs = refs_of(&first);
         let marked: usize = first["marks"]
             .as_array()
             .map(|m| m.iter().filter_map(Value::as_array).map(Vec::len).sum())
             .unwrap_or(0);
         said.push(format!(
-            "\"{WORD}\": \"{}\", 50 verses, \"{WORD}\" marked {marked} times (first {})",
+            "\"{WORD}\" from {BOOK}: \"{}\", 5 verses there and 50 in the rest, \"{WORD}\" marked {marked} times (first {})",
             first["status"].as_str().unwrap_or_default(),
             first_refs.first().map_or("?", String::as_str)
         ));
@@ -310,6 +382,10 @@ impl Run<'_> {
             SEARCH_SHOTS[0],
         )
         .await;
+
+        let (shown, more_said) = self.more_in_book(&first).await?;
+        said.push(more_said);
+        let before = refs_of(&self.search_box().await?);
 
         let at_end = self
             .show_more_at_end("measure Show more at the panel's end")
@@ -325,32 +401,31 @@ impl Run<'_> {
         self.ui.click("click Show more", "#search-more").await?;
         let both = self
             .box_is(
-                "the next 50 verses added, the status saying 100 shown",
-                "seen.refs.length === 100 && /, showing 100\\.$/.test(seen.status)",
+                &format!(
+                    "the next 50 verses added, the status saying {} shown",
+                    shown + 50
+                ),
+                &format!(
+                    "seen.refs.length === {0} && seen.status.endsWith(', showing {0}.')",
+                    shown + 50
+                ),
             )
             .await?;
-        let refs: Vec<String> = both["refs"]
-            .as_array()
-            .map(|r| {
-                r.iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
-        if refs[..50] != first_refs[..] {
-            bail!("Show more changed the first page: {refs:?}");
+        let refs = refs_of(&both);
+        if refs[..shown] != before[..] {
+            bail!("Show more changed the verses before it: {refs:?}");
         }
         let unique: std::collections::HashSet<&String> = refs.iter().collect();
-        if unique.len() != 100 {
+        if unique.len() != refs.len() {
             bail!("Show more repeated verses: {refs:?}");
         }
         said.push(format!(
-            "Show more: 50 more after the first 50 (no repeats), \"{}\"",
+            "Show more: 50 more after the first {shown} (no repeats), \"{}\"",
             both["status"].as_str().unwrap_or_default()
         ));
 
         // Open the first verse of the page Show more added.
-        let reference = refs[50].clone();
+        let reference = refs[shown].clone();
         let (book_chapter, verse) = reference
             .rsplit_once(':')
             .map(|(head, verse)| (head.to_owned(), verse.parse::<u32>().unwrap_or(0)))
@@ -359,15 +434,15 @@ impl Run<'_> {
         let marked = ui
             .js(
                 "document.querySelectorAll('[data-gui-check-target]').forEach((el) => el.removeAttribute('data-gui-check-target'));
-                 const result = [...document.querySelectorAll('#search-results .search-result:not(.search-go)')][50];
+                 const result = [...document.querySelectorAll('#search-results .search-result:not(.search-go)')][arguments[0]];
                  if (!result) return false;
                  result.setAttribute('data-gui-check-target', '');
                  return true;",
-                Vec::new(),
+                vec![json!(shown)],
             )
             .await?;
         if marked != Value::Bool(true) {
-            bail!("no 51st result");
+            bail!("no result after the first {shown}");
         }
         ui.click(
             &format!("open the result {reference}"),
@@ -474,7 +549,7 @@ impl Run<'_> {
     /// Check 4's Vellum screenshots of the search box: Show more at the
     /// panel's end, and the palette's Next chapter.
     pub(super) async fn search_vellum_screenshots(&mut self) -> Result<()> {
-        self.plain_reading().await?;
+        self.go_to(BOOK_CHAPTER, BOOK_CHAPTER).await?;
         self.open_search_by_key().await?;
         self.type_in_box(WORD).await?;
         self.word_results().await?;

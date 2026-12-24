@@ -55,7 +55,7 @@ mod tests {
     }
 
     pub(super) async fn search_in(state: &AppState, query: &str, code: &str) -> serde_json::Value {
-        let dto = run_search(state, query, Some(code), 0)
+        let dto = run_search(state, query, Some(code), 0, None)
             .await
             .expect("search");
         serde_json::to_value(dto).expect("serialize")

@@ -306,6 +306,44 @@ impl Store {
         db::search::search_verses(self.db.read(), translation_id, query, limit, offset).await
     }
 
+    /// How many verses match every term, and how many of those are in the
+    /// book (`db::search::count_matches`).
+    pub async fn search_counts(
+        &self,
+        translation_id: i64,
+        book_id: i64,
+        query: &SearchQuery,
+    ) -> anyhow::Result<(i64, i64)> {
+        db::search::count_matches(self.db.read(), translation_id, book_id, query).await
+    }
+
+    /// One page of the book's verses matching every term, in Bible order.
+    pub async fn search_in_book(
+        &self,
+        translation_id: i64,
+        book_id: i64,
+        query: &SearchQuery,
+        limit: i64,
+        offset: i64,
+    ) -> anyhow::Result<Vec<SearchHit>> {
+        let pool = self.db.read();
+        db::search::matches_in_book(pool, translation_id, book_id, query, limit, offset).await
+    }
+
+    /// One page of every other book's verses matching every term, in Bible
+    /// order.
+    pub async fn search_outside_book(
+        &self,
+        translation_id: i64,
+        book_id: i64,
+        query: &SearchQuery,
+        limit: i64,
+        offset: i64,
+    ) -> anyhow::Result<Vec<SearchHit>> {
+        let pool = self.db.read();
+        db::search::matches_outside_book(pool, translation_id, book_id, query, limit, offset).await
+    }
+
     /// The reader's data a full backup holds, read as one moment of the
     /// database (`db::reader_data::snapshot`).
     pub async fn reader_snapshot(&self) -> anyhow::Result<db::reader_data::ReaderSnapshot> {
