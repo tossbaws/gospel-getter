@@ -46,9 +46,9 @@ where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
 - **Search, go to a reference, or run a command.** One box (`/` or Ctrl+K)
   jumps to references such as `John 3:16`, `jn 3:16-18`, `1 Cor 13` or
   `Psalm 23`, and searches the text for anything else. Results show every
-  verse in the current translation containing all your words, in Bible
-  order, with the words highlighted. Put words in quotes, like
-  `"love one another"`, to find them together in that order, with or
+  verse in the current translation containing all your words, starting with
+  the book you're reading, with the words highlighted. Put words in quotes,
+  like `"love one another"`, to find them together in that order, with or
   without other words. A search checks up to 12 words, and says which if
   you type more; a longer phrase in quotes asks for a shorter one. Type a
   book's name, like `Psalms` or
