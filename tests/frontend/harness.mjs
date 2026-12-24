@@ -811,6 +811,16 @@ export const statusText = (app) => app.status().textContent;
 export const shown = (app) => app.window.gospelGetterMargin.shown();
 export const cardNotes = (app) => [...app.document.querySelectorAll('.verse-notes .note-card .note-card-body')].map((b) => b.textContent);
 export const callsOf = (app, cmd) => app.calls.filter((c) => c.cmd === cmd);
+/**
+ * The commands asked of the backend since call number `since`, by name,
+ * leaving out `save_reading_position`: the page saves the reading place by
+ * itself once a chapter has been still for 400 ms (`reader::PLACE_SAVE_MS`),
+ * and on a slow runner that lands inside any wait a test makes (an `idle`, a
+ * `settle`, a timer, a frame). For a test that checks, after such a wait,
+ * that nothing was asked: `assert.deepEqual(askedSince(app, before), [])`
+ * names what was.
+ */
+export const askedSince = (app, since) => app.calls.slice(since).map((c) => c.cmd).filter((cmd) => cmd !== 'save_reading_position');
 export const checks = (app) => app.calls.filter((c) => c.cmd === 'check_for_update').length;
 export const savingOn = () => backend('get_ai_findings_enabled');
 /** ☰ → Export data…'s My notes. */

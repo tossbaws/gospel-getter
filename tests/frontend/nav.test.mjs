@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { closeBridge, el, openApp, pickerChapter, settle, waitFor, withApp } from './harness.mjs';
+import { askedSince, closeBridge, el, openApp, pickerChapter, settle, waitFor, withApp } from './harness.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'gospel-getter-nav-'));
 after(async () => {
@@ -77,7 +77,7 @@ test('Back and Forward are buttons that name where they go, and are unavailable 
         const before = app.calls.length;
         app.click(back(app));
         await app.idle(before);
-        assert.equal(app.calls.length, before);
+        assert.deepEqual(askedSince(app, before), []);
         assert.equal(app.heading(), 'John 3');
 
         await jump(app, 'Psalms', 23);

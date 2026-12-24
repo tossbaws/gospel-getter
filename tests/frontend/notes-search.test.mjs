@@ -6,7 +6,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backend, bookId, closeBridge, el, openApp, settle } from './harness.mjs';
+import { askedSince, backend, bookId, closeBridge, el, openApp, settle } from './harness.mjs';
 
 after(closeBridge);
 
@@ -66,7 +66,7 @@ test('typing filters the list once typing pauses, says how many of how many, and
         assert.equal(countLine(app), '2 of 6 notes');
         assert.equal(el(app, 'note-search-count').getAttribute('aria-live'), 'polite');
         // The list already loaded: no request of its own.
-        assert.deepEqual(app.calls.slice(before).map((c) => c.cmd), []);
+        assert.deepEqual(askedSince(app, before), []);
         // The tab still counts every note.
         assert.equal(el(app, 'note-count').textContent, '6');
 

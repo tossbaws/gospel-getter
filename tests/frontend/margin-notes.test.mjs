@@ -12,7 +12,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backend, bookId, cardNotes, clickAndWaitForFrames as clickAndWait, closeBridge, frame, openApp, settle, shown, shownText } from './harness.mjs';
+import { askedSince, backend, bookId, cardNotes, clickAndWaitForFrames as clickAndWait, closeBridge, frame, openApp, settle, shown, shownText } from './harness.mjs';
 
 after(closeBridge);
 
@@ -205,10 +205,8 @@ test('“more” opens a long note in place, over the notes below it, and “les
         assert.deepEqual(foldOf(long), { ...FOLDED, label: label('More') });
         assert.deepEqual(marginNotes(app).map((n) => n.top), tops);
         nothingSelected(app);
-        // But for the reading place, which the page saves by itself once a
-        // chapter has been still for 400 ms: on a slow runner that's now.
-        const asked = app.calls.slice(before).map((c) => c.cmd).filter((cmd) => cmd !== 'save_reading_position');
-        assert.deepEqual(asked, [], 'the backend was asked nothing');
+        // (But for the reading place's own save: see `askedSince`.)
+        assert.deepEqual(askedSince(app, before), [], 'the backend was asked nothing');
         assert.deepEqual(app.consoleErrors, []);
     }));
 

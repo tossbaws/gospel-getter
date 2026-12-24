@@ -9,7 +9,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backend, bookId, closeBridge, el, notePanelOpen, select, settle, swatch, withApp } from './harness.mjs';
+import { askedSince, backend, bookId, closeBridge, el, notePanelOpen, select, settle, swatch, withApp } from './harness.mjs';
 
 after(closeBridge);
 
@@ -96,7 +96,7 @@ test('with no selection, B and H change nothing and the key goes on', () =>
             assert.equal(event.defaultPrevented, false, key);
         }
         await app.idle(before);
-        assert.equal(app.calls.length, before, 'nothing asked of the backend');
+        assert.deepEqual(askedSince(app, before), [], 'nothing asked of the backend');
         assert.deepEqual(app.bookmarkedVerseNumbers(), []);
         assert.equal(app.document.querySelector('.chapter-main .verse[data-highlight]'), null);
     }));
