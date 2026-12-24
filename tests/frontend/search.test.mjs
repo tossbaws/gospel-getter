@@ -1,5 +1,8 @@
 // Behavior tests for GH-12: the search box — going to references and
 // searching the text — against the real backend, parser and FTS5 index.
+// The tests that count or page through verses read Esther, which has none of
+// their words, so they see one plain list; the book being read's own group is
+// search-book-first.test.mjs's.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -213,7 +216,7 @@ test('clicking a result opens and selects that verse, and Copy copies it exactly
     }));
 
 test('common words are paged, not all rendered at once', () =>
-    withApp({ translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         await app.search('love');
         assert.equal(app.searchResults().length, 50);
         assert.match(app.searchStatus(), /^\d+ verses in the WEB, showing 50\.$/);
@@ -235,7 +238,7 @@ test('common words are paged, not all rendered at once', () =>
 // stay as drawn, renumbered after the options above them, and are what
 // drawing the list afresh gives.
 test('a keystroke leaves the verses shown as they are until the search answers', () =>
-    withApp({ translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         await app.search('love');
         let before = app.calls.length;
         app.click(app.document.getElementById('search-more'));
@@ -271,7 +274,7 @@ test('a keystroke leaves the verses shown as they are until the search answers',
 // Show more says how many the next page holds, of how many, in the
 // status line's number format; the button's name is that label.
 test('Show more says how many more it shows, of how many, down to the last page', () =>
-    withApp({ translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         const more = app.document.getElementById('search-more');
         const total = async (query) => {
             await app.search(query);
@@ -285,7 +288,7 @@ test('Show more says how many more it shows, of how many, down to the last page'
         };
 
         // Thousands separators, as in the status line.
-        const many = await total('the');
+        const many = await total('yahweh');
         assert.match(many, /^\d{1,3}(,\d{3})+$/);
         assert.equal(more.textContent, `Show 50 more (of ${many})`);
 
@@ -320,7 +323,7 @@ const pressShowMore = (app) => app.document.getElementById('search-more')
     .dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, cancelable: true }));
 
 test('AUD-02: typing before the debounce: the old Show more goes, and pressed anyway it starts the new words afresh', () =>
-    withApp({ translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         const more = app.document.getElementById('search-more');
         await app.search('love');
         assert.equal(more.hidden, false);
@@ -338,7 +341,7 @@ test('AUD-02: typing before the debounce: the old Show more goes, and pressed an
     }));
 
 test('AUD-02: while the new words’ answer is on its way, the old Show more adds nothing to them', () =>
-    withApp({ translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         const more = app.document.getElementById('search-more');
         await app.search('love');
         const loved = refs(app);
@@ -359,7 +362,7 @@ test('AUD-02: while the new words’ answer is on its way, the old Show more add
     }));
 
 test('AUD-02: a translation switch: the old Show more goes, and the words are searched afresh in the new one', () =>
-    withApp({ translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         const more = app.document.getElementById('search-more');
         await app.search('love');
         assert.equal(more.hidden, false);
@@ -453,7 +456,7 @@ test('a search that fails says so', () =>
 // ---- Exact phrases: words in double quotes.
 
 test('words in quotes find that phrase: in order, side by side, marked only where they stand as it', () =>
-    withApp({ translation: 'kjv' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'kjv' }, async (app) => {
         await app.search('love one another');
         const anywhere = app.searchResults().map((r) => r.querySelector('.search-ref').textContent);
         assert.ok(anywhere.includes('Romans 12:10'), 'the words apart, anywhere');
@@ -553,7 +556,7 @@ const JOHN_3_16 = wordsOf(storedVerse('web', 'John', 3, 16));
 const statusIsError = (app) => app.document.getElementById('search-status').classList.contains('is-error');
 
 test('a quoted phrase cut short at word 13 isn’t searched for; at word 12 it is, and found nowhere', () =>
-    withApp({ translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         assert.ok(JOHN_3_16.length > 13);
         const status = app.document.getElementById('search-status');
         assert.equal(status.getAttribute('role'), 'status');
@@ -576,7 +579,7 @@ test('a quoted phrase cut short at word 13 isn’t searched for; at word 12 it i
     }));
 
 test('13 free words search for the first 12 and say so, with none, one or many verses', () =>
-    withApp({ translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         const madeUp = Array.from({ length: 13 }, (_, i) => `zqx${String.fromCharCode(97 + i)}`);
         await app.search(madeUp.join(' '));
         assert.equal(
@@ -596,7 +599,7 @@ test('13 free words search for the first 12 and say so, with none, one or many v
     }));
 
 test('many verses with words left out say so; repeats don’t count, and 12 words are as ever', () =>
-    withApp({ translation: 'kjv' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'kjv' }, async (app) => {
         const common = ['and', 'did', 'he', 'in', 'lord', 'of', 'sight', 'that', 'the', 'to', 'was', 'which'];
         await app.search([...common, 'zqxvbn'].join(' '));
         const many = /^(\d+) verses in the KJV\. Only the first 12 words were searched for: (.*)\.$/.exec(app.searchStatus());

@@ -3,7 +3,9 @@
 //! the results come in three groups: "Go to" (the reference typed, as the
 //! backend reads it, or a book's first chapter when its name is typed
 //! alone), "Commands" (the app's own actions, `palette`) and
-//! "Verses" (the search's matches, the words found marked). A leading ">"
+//! "Verses" (the search's matches, the words found marked). When some are in
+//! the book being read, that last group is two, the book's own first and
+//! then the rest of the Bible's ([`Found`]). A leading ">"
 //! lists commands only; the empty box suggests a few. Focus stays in the
 //! box, a combobox: ↓ and ↑ move through every group's options, Enter runs
 //! the one that's active, Escape closes it. Alt+Enter, or a verse's own
@@ -21,8 +23,8 @@
 //! Enter pressed while a search for what's typed is still on its way runs
 //! the active option once that search is answered, but only if the search
 //! is still the current one and Enter still belongs to what it was pressed
-//! on (GG-09): the box still open, the same words in the same translation,
-//! and nothing newer since (typing, the arrows, a click in the box, closing
+//! on (GG-09): the box still open, the same words in the same translation
+//! from the same book, and nothing newer since (typing, the arrows, a click in the box, closing
 //! or reopening it, a translation switch, or any navigation,
 //! `reader::loads`). Otherwise the late answer is shown and nothing runs.
 //!
@@ -43,7 +45,7 @@ use crate::aa;
 use crate::bridge;
 use crate::card_text::{OPEN_BESIDE, beside_label};
 use crate::dom::{self, by_id, closest, data_number};
-use crate::dto::{GoTo, SearchAnswer, SearchArgs, SearchVerse};
+use crate::dto::{GoTo, SearchAnswer, SearchArgs, SearchGroup, SearchVerse};
 use crate::intent::{Claim, Generation};
 use crate::ipc;
 use crate::palette::{self, Command, Query, Run};
@@ -57,14 +59,18 @@ const BESIDE_TITLE: &str = "Open beside (Alt+Enter)";
 /// How long typing pauses before the words are searched.
 const DEBOUNCE_MS: i32 = 150;
 
-/// What the Go to and Verses groups show: the last search's answer (a
-/// page of verses keeps the pages before it, for Show more), kept while the
-/// next one is on its way.
-///
-/// Show more belongs to the verses shown (AUD-02): their words and
-/// translation are kept with them, it shows only while the box and the
-/// translation being read are still those, and a page is added only to the
-/// verses of its own search. Anything else starts from the first page.
+/// What a search is for: the words as typed, the translation they're
+/// searched in, and the book being read, whose verses come first. All are the
+/// active pane's.
+#[derive(Clone, PartialEq, Eq)]
+struct Asked {
+    query: String,
+    translation_code: String,
+    book_id: Option<i64>,
+}
+
+/// What the Go to and Verses groups show: the last search's answer, kept
+/// while the next one is on its way.
 #[derive(Clone)]
 enum Shown {
     Passage {
@@ -74,52 +80,164 @@ enum Shown {
         verse_end: Option<i64>,
         reference: String,
     },
-    Text {
-        total: i64,
-        offset: i64,
-        /// How many the last page had.
-        page: usize,
-        /// How many a page holds.
-        page_size: i64,
-        verses: Vec<SearchVerse>,
-        /// A book typed by name alone: its first chapter, offered first.
-        go_to: Option<GoTo>,
-        /// What was searched for them, as typed, and in which translation.
-        query: String,
-        translation_code: String,
-    },
+    Text(Found),
 }
 
-impl Shown {
-    /// Whether these are the verses of a search for `query` in
-    /// `translation_code`: only then is there more of them to show.
-    fn is_search_for(&self, query: &str, translation_code: &str) -> bool {
-        match self {
-            Shown::Text {
-                query: shown,
-                translation_code: code,
-                ..
-            } => shown == query && code == translation_code,
-            Shown::Passage { .. } => false,
+/// The verses found so far: the first answer's, and the pages Show more
+/// added to them.
+///
+/// Show more belongs to the verses shown (AUD-02): what they were searched
+/// for is kept with them, it shows only while a search now would be for the
+/// same, and a page is added only to its own group of its own search's
+/// verses. Anything else starts from the first page.
+#[derive(Clone)]
+struct Found {
+    asked: Asked,
+    terms: Vec<String>,
+    only_first: Option<usize>,
+    /// A book typed by name alone: its first chapter, offered first.
+    go_to: Option<GoTo>,
+    /// Every match, in both groups.
+    total: i64,
+    /// How many a page holds.
+    page_size: i64,
+    /// The book being read's name and its verses, if it has any.
+    book: Option<(String, Group)>,
+    /// Every other verse: all of them, without `book`.
+    rest: Group,
+}
+
+/// One group's verses so far.
+#[derive(Clone)]
+struct Group {
+    total: i64,
+    verses: Vec<SearchVerse>,
+    /// Where its next page starts, if it has one.
+    next: Option<i64>,
+    /// That page is on its way: asked for once, however often it's pressed.
+    loading: bool,
+}
+
+impl Group {
+    fn new(total: i64, verses: Vec<SearchVerse>) -> Self {
+        Self {
+            total,
+            next: text::more_from(0, verses.len(), total),
+            verses,
+            loading: false,
         }
+    }
+
+    fn shown(&self) -> i64 {
+        self.verses.len() as i64
     }
 }
 
-/// What was searched last, and in which translation.
-struct LastSearch {
-    query: String,
-    translation_code: String,
+/// A group of verses as it's drawn.
+struct Section<'a> {
+    id: &'static str,
+    heading: String,
+    verses: Vec<&'a SearchVerse>,
+    /// The label of the row that ends it and shows more of it.
+    more: Option<String>,
+}
+
+impl Found {
+    /// The group Show more, under the list, goes on with: the last one.
+    fn last_group(&self) -> SearchGroup {
+        match &self.book {
+            Some(_) if self.rest.total == 0 => SearchGroup::Book,
+            _ => SearchGroup::Rest,
+        }
+    }
+
+    fn group(&self, group: SearchGroup) -> Option<&Group> {
+        match group {
+            SearchGroup::Book => self.book.as_ref().map(|(_, group)| group),
+            SearchGroup::Rest => Some(&self.rest),
+        }
+    }
+
+    fn group_mut(&mut self, group: SearchGroup) -> Option<&mut Group> {
+        match group {
+            SearchGroup::Book => self.book.as_mut().map(|(_, group)| group),
+            SearchGroup::Rest => Some(&mut self.rest),
+        }
+    }
+
+    fn status(&self) -> String {
+        let in_book = self.book.as_ref();
+        text::search_status(
+            self.total,
+            self.rest.shown() + in_book.map_or(0, |(_, group)| group.shown()),
+            &self.asked.translation_code,
+            &self.terms,
+            in_book.map(|(name, group)| (name.as_str(), group.total)),
+            self.go_to.as_ref().map(|g| g.reference.as_str()),
+            self.only_first,
+        )
+    }
+
+    /// The groups to draw, for a reader who'd now ask for `now`. Verses found
+    /// from another book than theirs are one plain list until they're
+    /// searched for again ([`Search::left_its_book`]): no heading ever
+    /// calls a book left behind the one being read.
+    fn sections(&self, now: &Asked) -> Vec<Section<'_>> {
+        let mut sections = match &self.book {
+            Some((name, group)) if self.asked.book_id == now.book_id => vec![
+                Section {
+                    id: "book",
+                    heading: text::book_heading(name, group.total),
+                    verses: group.verses.iter().collect(),
+                    more: group
+                        .next
+                        .filter(|_| self.asked == *now && self.last_group() == SearchGroup::Rest)
+                        .map(|next| text::book_more_label(name, next, self.page_size, group.total)),
+                },
+                Section {
+                    id: "rest",
+                    heading: text::rest_heading(self.rest.total),
+                    verses: self.rest.verses.iter().collect(),
+                    more: None,
+                },
+            ],
+            book => {
+                let in_book = book.iter().flat_map(|(_, group)| &group.verses);
+                let mut verses: Vec<_> = in_book.chain(&self.rest.verses).collect();
+                verses.sort_by_key(|v| (v.book_id, v.chapter, v.verse));
+                vec![Section {
+                    id: "verses",
+                    heading: text::VERSES.to_string(),
+                    verses,
+                    more: None,
+                }]
+            }
+        };
+        sections.retain(|section| !section.verses.is_empty());
+        sections
+    }
+}
+
+fn verse_key(verse: &SearchVerse) -> String {
+    format!("verse:{}:{}:{}", verse.book_id, verse.chapter, verse.verse)
 }
 
 #[derive(Default)]
 struct State {
-    /// The latest search's number: only its answer shows.
+    /// The latest search's number: only its answer shows, and only pages
+    /// asked for since are added to it.
     token: u64,
+    /// What the latest search was for, answered or not.
+    sent: Option<Asked>,
+    /// It hasn't been answered.
+    waiting: bool,
     /// The search waiting for typing to pause.
     timer: Option<i32>,
-    last: Option<LastSearch>,
+    /// What the search answered last was for.
+    last: Option<Asked>,
     shown: Option<Shown>,
-    /// The active option's key ("go", "cmd:compare", "verse:43:3:16").
+    /// The active option's key ("go", "cmd:compare", "verse:43:3:16",
+    /// "more:book").
     active: Option<String>,
     /// Whether the reader chose it with the arrows (otherwise it follows
     /// what's typed).
@@ -150,6 +268,19 @@ pub fn surface_opened() {
         && Search::is_open()
     {
         search.set_open(false);
+    }
+}
+
+/// The active pane shows a chapter, or another pane is the active one: if
+/// that's another book, an open box's results are searched for again (a
+/// closed one's are when it opens).
+pub fn book_shown() {
+    if let Some(search) = SEARCH.get()
+        && Search::is_open()
+        && search.left_its_book()
+    {
+        search.render();
+        search.search_now();
     }
 }
 
@@ -199,6 +330,23 @@ impl Search {
         Query::parse(&self.value())
     }
 
+    /// What a search sent now would be for.
+    fn asking(self) -> Asked {
+        Asked {
+            query: self.value(),
+            translation_code: bridge::translation_code(),
+            book_id: crate::reader::book(crate::pane::active()),
+        }
+    }
+
+    /// The latest search was from another book than the one being read now:
+    /// its verses are grouped for a place the reader has left.
+    fn left_its_book(self) -> bool {
+        let book_id = self.asking().book_id;
+        self.state
+            .with_value(|s| s.sent.as_ref().is_some_and(|sent| sent.book_id != book_id))
+    }
+
     fn is_open() -> bool {
         panel().is_some_and(|panel| !panel.hidden())
     }
@@ -229,6 +377,9 @@ impl Search {
             surfaces::close(false);
             self.state.update_value(|s| s.moved = false);
             self.render();
+            if self.left_its_book() {
+                self.search_now();
+            }
             if let Some(input) = self.input.get_untracked() {
                 let _ = input.focus();
                 input.select();
@@ -253,18 +404,29 @@ impl Search {
 
     // ---- Searching: only the latest answer shows.
 
-    /// Searches what the box holds in the translation being read, from
-    /// `offset`. The empty box and commands alone (">") search nothing, and
+    /// Searches what the box holds, in the translation and from the book
+    /// being read. The empty box and commands alone (">") search nothing, and
     /// that's done at once (`None`); a search is a future that's done once
     /// its answer (or its failure) is shown, `true`, or dropped because a
     /// newer search replaced it, `false`.
-    fn run_search(self, offset: i64) -> Option<impl Future<Output = bool> + 'static> {
+    fn run_search(self) -> Option<impl Future<Output = bool> + 'static> {
         self.cancel_timer();
         let token = self.state.with_value(|s| s.token) + 1;
-        self.state.update_value(|s| s.token = token);
-        let query = self.value();
-        let translation_code = bridge::translation_code();
-        let parsed = Query::parse(&query);
+        let asked = self.asking();
+        let parsed = Query::parse(&asked.query);
+        self.state.update_value(|s| {
+            s.token = token;
+            s.sent = parsed.searches().then(|| asked.clone());
+            s.waiting = parsed.searches();
+            // A page still on its way is dropped with the search before.
+            if let Some(Shown::Text(found)) = &mut s.shown {
+                for group in [SearchGroup::Book, SearchGroup::Rest] {
+                    if let Some(group) = found.group_mut(group) {
+                        group.loading = false;
+                    }
+                }
+            }
+        });
         if !parsed.searches() {
             self.state.update_value(|s| {
                 s.last = None;
@@ -277,60 +439,127 @@ impl Search {
             return None;
         }
         // Sent now, within the key or event.
-        let sent = ipc::args(&SearchArgs {
-            query: &query,
-            translation_code: &translation_code,
-            offset,
-        })
-        .map(|args| ipc::invoke_now::<SearchAnswer>("search", args));
+        let sent = send(&asked, 0, None);
         Some(async move {
-            let answer = match sent {
-                Ok(sent) => sent.await,
-                Err(e) => Err(e),
-            };
+            let answer = sent.await;
             if self.state.with_value(|s| s.token) != token {
                 return false;
             }
-            // A later page whose first ones are no longer shown is no page
-            // to add: what's typed is searched from its first page instead.
-            let follows_on = offset == 0
-                || self.state.with_value(|s| {
-                    s.shown
-                        .as_ref()
-                        .is_some_and(|shown| shown.is_search_for(&query, &translation_code))
-                });
-            if answer.is_ok() && !follows_on {
-                self.search_now(0);
-                return false;
-            }
+            self.state.update_value(|s| s.waiting = false);
             match answer {
                 Ok(answer) => {
-                    self.state.update_value(|s| {
-                        s.last = Some(LastSearch {
-                            query: query.clone(),
-                            translation_code: translation_code.clone(),
-                        });
-                    });
-                    self.show_answer(answer, query, translation_code, offset > 0);
+                    self.state.update_value(|s| s.last = Some(asked.clone()));
+                    self.show_answer(answer, asked);
                 }
-                Err(e) => {
-                    ipc::log_error("Search failed", &e);
-                    self.state.update_value(|s| s.shown = None);
-                    self.set_status(&text::failed(&ipc::error_text(&e)), true);
-                    self.render();
-                }
+                Err(e) => self.show_failure(&e),
             }
             true
         })
     }
 
     /// Searches now, without waiting for it.
-    fn search_now(self, offset: i64) {
-        if let Some(search) = self.run_search(offset) {
+    fn search_now(self) {
+        if let Some(search) = self.run_search() {
             spawn_local(async move {
                 search.await;
             });
         }
+    }
+
+    /// The next page of `group`, added to the verses shown once it comes, if
+    /// they're still what's asked for and it isn't on its way already.
+    /// Whether they are. The two groups' pages don't wait for each other:
+    /// neither is a new search, so neither replaces the other.
+    fn show_more(self, group: SearchGroup) -> bool {
+        let asked = self.asking();
+        let next = self.state.with_value(|s| match &s.shown {
+            Some(Shown::Text(found)) if found.asked == asked => {
+                let group = found.group(group)?;
+                group.next.map(|next| (next, group.loading))
+            }
+            _ => None,
+        });
+        let Some((offset, loading)) = next else {
+            return false;
+        };
+        if loading {
+            return true;
+        }
+        self.cancel_timer();
+        self.state.update_value(|s| {
+            // Other words' search still on its way isn't what's asked for
+            // any more.
+            if s.waiting {
+                s.token += 1;
+                s.waiting = false;
+                s.sent = Some(asked.clone());
+            }
+            if let Some(Shown::Text(found)) = &mut s.shown
+                && let Some(group) = found.group_mut(group)
+            {
+                group.loading = true;
+            }
+        });
+        let token = self.state.with_value(|s| s.token);
+        let sent = send(&asked, offset, Some(group));
+        spawn_local(async move {
+            let answer = sent.await;
+            // Dropped if a newer search replaced its own, or the other
+            // group's page failed and took the verses with it.
+            let follows_on = self.state.with_value(|s| {
+                s.token == token
+                    && matches!(&s.shown, Some(Shown::Text(found)) if found.asked == asked)
+            });
+            if !follows_on {
+                return;
+            }
+            match answer {
+                Ok(SearchAnswer::Text {
+                    offset,
+                    results,
+                    book,
+                    ..
+                }) => {
+                    let page = match group {
+                        SearchGroup::Book => book.map(|b| b.results).unwrap_or_default(),
+                        SearchGroup::Rest => results,
+                    };
+                    self.add_page(group, offset, page);
+                }
+                Ok(answer) => self.show_answer(answer, asked),
+                Err(e) => self.show_failure(&e),
+            }
+        });
+        true
+    }
+
+    /// Adds a page to its group. After the book's, the first verse it added
+    /// is the active option, in the place of the row that asked for it,
+    /// unless the reader has moved off that row meanwhile.
+    fn add_page(self, group: SearchGroup, offset: i64, page: Vec<SearchVerse>) {
+        let from_row = group == SearchGroup::Book
+            && self
+                .state
+                .with_value(|s| s.active.as_deref() == Some(text::MORE_KEY));
+        let mut status = String::new();
+        self.state.update_value(|s| {
+            if from_row && let Some(first) = page.first() {
+                s.active = Some(verse_key(first));
+                s.moved = true;
+            }
+            if let Some(Shown::Text(found)) = &mut s.shown {
+                if let Some(group) = found.group_mut(group) {
+                    group.next = text::more_from(offset, page.len(), group.total);
+                    group.verses.extend(page);
+                    group.loading = false;
+                }
+                status = found.status();
+            }
+        });
+        self.set_status(&status, false);
+        // The list stays where the reader has it, unless there's a new
+        // active option to show.
+        self.draw(false, from_row);
     }
 
     fn cancel_timer(self) {
@@ -353,136 +582,87 @@ impl Search {
         self.state.update_value(|s| s.timer = handle);
     }
 
-    /// The answer of a search for `query` in `translation_code`, and its
-    /// status line. A later page (Show more, `more`) is added to what's
-    /// shown when that's this same search's verses; anything else replaces
-    /// it.
-    fn show_answer(
-        self,
-        answer: SearchAnswer,
-        query: String,
-        translation_code: String,
-        more: bool,
-    ) {
-        match answer {
+    /// The first answer of a search for `asked`, and its status line.
+    fn show_answer(self, answer: SearchAnswer, asked: Asked) {
+        let (shown, status, is_error) = match answer {
             SearchAnswer::Passage {
                 book_id,
                 chapter,
                 verse_start,
                 verse_end,
                 reference,
-            } => {
-                self.state.update_value(|s| {
-                    s.shown = Some(Shown::Passage {
-                        book_id,
-                        chapter,
-                        verse_start,
-                        verse_end,
-                        reference,
-                    });
-                });
-                self.set_status(text::GO_THERE, false);
-            }
+            } => (
+                Some(Shown::Passage {
+                    book_id,
+                    chapter,
+                    verse_start,
+                    verse_end,
+                    reference,
+                }),
+                text::GO_THERE.to_string(),
+                false,
+            ),
             SearchAnswer::Text {
                 terms,
                 total,
-                offset,
+                offset: _,
                 page_size,
                 results,
                 go_to,
                 only_first,
-                book: _,
+                book,
             } => {
-                let page = results.len();
-                let code = if translation_code.is_empty() {
-                    bridge::translation_code()
-                } else {
-                    translation_code.clone()
-                };
-                // A book's name alone offers its first chapter first.
-                let status = text::search_status(
-                    total,
-                    offset + page as i64,
-                    &code,
-                    &terms,
-                    go_to.as_ref().map(|g| g.reference.as_str()),
+                let in_book = book.as_ref().map_or(0, |b| b.total);
+                let found = Found {
+                    asked,
+                    terms,
                     only_first,
-                );
-                self.state.update_value(|s| {
-                    let mut verses = match s.shown.take() {
-                        Some(Shown::Text {
-                            verses,
-                            query: shown,
-                            translation_code: code,
-                            ..
-                        }) if more && shown == query && code == translation_code => verses,
-                        _ => Vec::new(),
-                    };
-                    verses.extend(results);
-                    s.shown = Some(Shown::Text {
-                        total,
-                        offset,
-                        page,
-                        page_size,
-                        verses,
-                        go_to,
-                        query,
-                        translation_code,
-                    });
-                });
-                self.set_status(&status, false);
+                    go_to,
+                    total,
+                    page_size,
+                    book: book.map(|b| (b.name, Group::new(b.total, b.results))),
+                    rest: Group::new(total - in_book, results),
+                };
+                let status = found.status();
+                (Some(Shown::Text(found)), status, false)
             }
-            SearchAnswer::Empty => {
-                self.state.update_value(|s| s.shown = None);
-                self.set_status("", false);
-            }
+            SearchAnswer::Empty => (None, String::new(), false),
             SearchAnswer::Invalid { message } | SearchAnswer::Unavailable { message } => {
-                self.state.update_value(|s| s.shown = None);
-                self.set_status(&message, true);
+                (None, message, true)
             }
             // Nothing was searched for: no verses, and why, as for a
             // reference that can't be gone to.
             SearchAnswer::PhraseTooLong { max_words } => {
-                self.state.update_value(|s| s.shown = None);
-                self.set_status(&text::phrase_too_long(max_words), true);
+                (None, text::phrase_too_long(max_words), true)
             }
-        }
+        };
+        self.state.update_value(|s| s.shown = shown);
+        self.set_status(&status, is_error);
         self.render();
     }
 
-    /// Where Show more goes on from in `shown`: the next page of its
-    /// verses, while they're the search for what the box holds now in the
-    /// translation being read, and there are more; otherwise there's none.
-    fn more_offset(self, shown: Option<&Shown>) -> Option<i64> {
-        let shown = shown?;
-        if !shown.is_search_for(&self.value(), &bridge::translation_code()) {
-            return None;
-        }
-        match shown {
-            Shown::Text {
-                total,
-                offset,
-                page,
-                ..
-            } => text::more_from(*offset, *page, *total),
-            Shown::Passage { .. } => None,
-        }
+    fn show_failure(self, error: &JsValue) {
+        ipc::log_error("Search failed", error);
+        self.state.update_value(|s| s.shown = None);
+        self.set_status(&text::failed(&ipc::error_text(error)), true);
+        self.render();
     }
 
     // ---- The listbox.
 
     /// Draws the listbox: each group a `role="group"` named by its heading,
     /// its options in order, then the box's ARIA, Show more and the status
-    /// for the empty box and ">", and the active option.
+    /// for the empty box and ">", and the active option, scrolled into view.
     fn render(self) {
-        self.draw(false);
+        self.draw(false, true);
     }
 
-    /// [`Self::render`]; with `keep_verses`, the Verses already drawn stay
+    /// [`Self::render`]; with `keep_verses`, the verses already drawn stay
     /// as they are (renumbered after the options above them), not built
     /// again: a keystroke can't change them before the search answers, and
     /// every answer, or anything else that changes them, draws them anew.
-    fn draw(self, keep_verses: bool) {
+    /// Without `reveal`, the list isn't scrolled to the active option.
+    fn draw(self, keep_verses: bool, reveal: bool) {
         let Some(results) = self.results.get_untracked() else {
             return;
         };
@@ -508,9 +688,9 @@ impl Search {
                 verse_end,
                 reference,
             }) => Some((*book_id, *chapter, *verse_start, *verse_end, reference)),
-            Some(Shown::Text {
+            Some(Shown::Text(Found {
                 go_to: Some(go_to), ..
-            }) => Some((go_to.book_id, go_to.chapter, None, None, &go_to.reference)),
+            })) => Some((go_to.book_id, go_to.chapter, None, None, &go_to.reference)),
             _ => None,
         };
         if let Some((book_id, chapter, verse_start, verse_end, reference)) = go_to {
@@ -522,60 +702,62 @@ impl Search {
                 verse_end,
                 reference.clone(),
             );
-            keys.push("go".to_string());
-            groups.push(group_view("goto", "Go to", vec![option]));
+            keys.push(text::GO_KEY.to_string());
+            groups.push(group_view("goto", "Go to".to_string(), vec![option]));
         }
         if !commands.is_empty() {
             let options = commands
                 .iter()
                 .map(|c| {
                     let option = command_view(keys.len(), c);
-                    keys.push(format!("cmd:{}", c.id));
+                    keys.push(format!("{}{}", text::COMMAND_KEY, c.id));
                     option
                 })
                 .collect();
-            groups.push(group_view("commands", "Commands", options));
+            groups.push(group_view("commands", "Commands".to_string(), options));
         }
-        let mut more = None;
-        let current = self.more_offset(shown.as_ref());
-        let verses_from = keys.len();
-        let mut kept = None;
-        if let Some(Shown::Text {
-            total,
-            page_size,
-            verses,
-            ..
-        }) = &shown
-        {
-            kept = keep_verses
-                .then(|| {
-                    results
-                        .query_selector(r#"[aria-labelledby="palette-group-verses"]"#)
-                        .ok()
-                        .flatten()
-                })
-                .flatten()
-                .filter(|_| !verses.is_empty());
-            if kept.is_some() {
-                keys.extend(
-                    verses
-                        .iter()
-                        .map(|v| format!("verse:{}:{}:{}", v.book_id, v.chapter, v.verse)),
-                );
-            } else if !verses.is_empty() {
-                let options = verses
-                    .iter()
-                    .map(|v| {
-                        let option = verse_view(keys.len(), v);
-                        keys.push(format!("verse:{}:{}:{}", v.book_id, v.chapter, v.verse));
-                        option
-                    })
-                    .collect();
-                groups.push(group_view("verses", "Verses", options));
+        let now = self.asking();
+        let found = match &shown {
+            Some(Shown::Text(found)) => Some(found),
+            _ => None,
+        };
+        let sections = found.map(|f| f.sections(&now)).unwrap_or_default();
+        // Kept only if every group is there already: they're the same
+        // verses, grouped the same way.
+        let kept: Option<Vec<Element>> = keep_verses
+            .then(|| {
+                let drawn = |section: &Section| {
+                    let group = format!(r#"[aria-labelledby="palette-group-{}"]"#, section.id);
+                    results.query_selector(&group).ok().flatten()
+                };
+                sections.iter().map(drawn).collect()
+            })
+            .flatten();
+        for section in &sections {
+            let mut options = Vec::new();
+            for verse in &section.verses {
+                if kept.is_none() {
+                    options.push(verse_view(keys.len(), section.id, verse));
+                }
+                keys.push(verse_key(verse));
             }
-            // Only for what's typed now, in the translation read now.
-            more = current.map(|next| (next, text::more_label(next, *page_size, *total)));
+            if let Some(label) = &section.more {
+                if kept.is_none() {
+                    options.push(more_view(keys.len(), section.id, label.clone()));
+                }
+                keys.push(text::MORE_KEY.to_string());
+            }
+            if kept.is_none() {
+                groups.push(group_view(section.id, section.heading.clone(), options));
+            }
         }
+        // Only for what's typed now, in the translation and the book read
+        // now.
+        let more = found.filter(|f| f.asked == now).and_then(|f| {
+            let group = f.group(f.last_group())?;
+            let next = group.next?;
+            Some((next, text::more_label(next, f.page_size, group.total)))
+        });
 
         while let Some(child) = results.first_child() {
             let _ = results.remove_child(&child);
@@ -585,18 +767,20 @@ impl Search {
         let mut drawn = groups.into_iter().collect_view().build();
         drawn.mount(&results, None);
         if let Some(kept) = kept {
-            // Last, before the list's closing marker, where a list drawn
-            // afresh has its Verses.
-            let end = results
-                .last_child()
-                .filter(|node| node.node_type() == web_sys::Node::COMMENT_NODE);
-            let _ = results.insert_before(&kept, end.as_ref());
-            let options = kept
-                .query_selector_all(r#"[role="option"]"#)
-                .map(|found| dom::elements(&found))
-                .unwrap_or_default();
-            for (i, option) in options.iter().enumerate() {
-                let _ = option.set_attribute("id", &format!("palette-option-{}", verses_from + i));
+            for (section, group) in sections.iter().zip(&kept) {
+                // The row that shows more comes and goes with the words
+                // typed, as Show more does.
+                if let Some(row) = group.query_selector("[data-more]").ok().flatten() {
+                    row.remove();
+                }
+                if let Some(label) = &section.more {
+                    let mut row = more_view(0, section.id, label.clone()).build();
+                    row.mount(group, closing_marker(group).as_ref());
+                }
+                let _ = results.insert_before(group, closing_marker(&results).as_ref());
+            }
+            for (i, option) in self.options().iter().enumerate() {
+                let _ = option.set_attribute("id", &option_id(i));
             }
         }
 
@@ -628,7 +812,7 @@ impl Search {
         }
         let (moved, chosen) = self.state.with_value(|s| (s.moved, s.active.clone()));
         let active = text::active_after_drawing(&keys, moved, chosen.as_deref(), query.empty);
-        self.set_active(active);
+        self.set_active(active, reveal);
     }
 
     /// The options, in order.
@@ -640,8 +824,9 @@ impl Search {
             .unwrap_or_default()
     }
 
-    /// Makes option `index` the active one (none: the box itself).
-    fn set_active(self, index: Option<usize>) {
+    /// Makes option `index` the active one (none: the box itself), and with
+    /// `reveal` scrolls it into view.
+    fn set_active(self, index: Option<usize>, reveal: bool) {
         let options = self.options();
         let option = index.and_then(|i| options.get(i));
         for (i, o) in options.iter().enumerate() {
@@ -657,7 +842,9 @@ impl Search {
         match option {
             Some(option) => {
                 let _ = input.set_attribute("aria-activedescendant", &option.id());
-                dom::scroll_into_view(option, "nearest");
+                if reveal {
+                    dom::scroll_into_view(option, "nearest");
+                }
             }
             None => {
                 let _ = input.remove_attribute("aria-activedescendant");
@@ -703,11 +890,23 @@ impl Search {
     }
 
     /// Runs an option: goes to its passage (`beside`: in the second pane),
-    /// or runs its command once the box has closed and focus is back where
+    /// shows more of the book's verses (the box stays open), or runs its
+    /// command once the box has closed and focus is back where
     /// it was. A command that can't run now says why, and the box stays.
     fn run_option(self, option: &Element, beside: bool) {
         // An option run is newer than an Enter still waiting.
         self.cancel_enter();
+        if option.has_attribute("data-more") {
+            // Clicked, it's the active one too, as Enter's is.
+            let index = self
+                .options()
+                .iter()
+                .position(|o| dom::same(Some(o), option));
+            self.state.update_value(|s| s.moved = true);
+            self.set_active(index, true);
+            self.show_more(SearchGroup::Book);
+            return;
+        }
         let Some(id) = option.get_attribute("data-command") else {
             self.open_result(option, beside);
             return;
@@ -745,11 +944,11 @@ impl Search {
         self.cancel_enter();
         self.cancel_timer();
         self.state.update_value(|s| s.moved = false);
-        self.draw(self.query().searches());
+        self.draw(self.query().searches(), true);
         if self.query().searches() {
             self.search_soon();
         } else {
-            self.search_now(0);
+            self.search_now();
         }
     }
 
@@ -773,7 +972,7 @@ impl Search {
                     key == "ArrowDown",
                 );
                 self.state.update_value(|s| s.moved = true);
-                self.set_active(next);
+                self.set_active(next, true);
             }
             "Enter" => {
                 event.prevent_default();
@@ -784,15 +983,10 @@ impl Search {
                 // straight after typing a reference) is waited for, so
                 // Enter goes there. Otherwise the option
                 // runs within the key (copying needs that).
-                let value = self.value();
-                let code = bridge::translation_code();
-                let pending = Query::parse(&value).searches()
-                    && !self.state.with_value(|s| {
-                        s.last
-                            .as_ref()
-                            .is_some_and(|l| l.query == value && l.translation_code == code)
-                    });
-                let search = if pending { self.run_search(0) } else { None };
+                let asked = self.asking();
+                let pending = Query::parse(&asked.query).searches()
+                    && self.state.with_value(|s| s.last.as_ref() != Some(&asked));
+                let search = if pending { self.run_search() } else { None };
                 let Some(search) = search else {
                     self.run_active(beside);
                     return;
@@ -803,7 +997,7 @@ impl Search {
                 let loads = crate::reader::loads();
                 spawn_local(async move {
                     let current = search.await;
-                    if current && self.still_pressed(claim, &value, &code, loads) {
+                    if current && self.still_pressed(claim, &asked, loads) {
                         self.run_active(beside);
                     }
                 });
@@ -818,15 +1012,14 @@ impl Search {
         self.state.update_value(|s| s.enter.cancel());
     }
 
-    /// Whether Enter, pressed with `claim` on `value` in the translation
-    /// `code` after `loads` loads, still owns what it was pressed on: the
-    /// box open, nothing newer done in it, the same words in the same
-    /// translation, and the reader gone nowhere since.
-    fn still_pressed(self, claim: Claim, value: &str, code: &str, loads: u64) -> bool {
+    /// Whether Enter, pressed with `claim` on a search for `asked` after
+    /// `loads` loads, still owns what it was pressed on: the box open,
+    /// nothing newer done in it, the same words in the same translation from
+    /// the same book, and the reader gone nowhere since.
+    fn still_pressed(self, claim: Claim, asked: &Asked, loads: u64) -> bool {
         Self::is_open()
             && self.state.with_value(|s| s.enter.holds(claim))
-            && self.value() == value
-            && bridge::translation_code() == code
+            && self.asking() == *asked
             && crate::reader::loads() == loads
     }
 
@@ -838,7 +1031,7 @@ impl Search {
     }
 
     /// A click on an option runs it (on a verse's Open beside, beside); on
-    /// Show more, the next page.
+    /// Show more, the last group's next page.
     fn on_panel_click(self, event: &web_sys::Event) {
         let Some(target) = target_of(event) else {
             return;
@@ -853,11 +1046,13 @@ impl Search {
             self.state.update_value(|s| s.moved = true);
             // The next page of the verses shown, if they're still what's
             // asked for; otherwise what's typed, from its first page.
-            let offset = self
-                .state
-                .with_value(|s| self.more_offset(s.shown.as_ref()))
-                .unwrap_or(0);
-            self.search_now(offset);
+            let group = self.state.with_value(|s| match &s.shown {
+                Some(Shown::Text(found)) => found.last_group(),
+                _ => SearchGroup::Rest,
+            });
+            if !self.show_more(group) {
+                self.search_now();
+            }
         }
     }
 
@@ -913,16 +1108,47 @@ impl Search {
                 self.cancel_enter();
                 if !palette::js_trim(&self.value()).is_empty() {
                     self.render();
-                    self.search_now(0);
+                    self.search_now();
                 }
             });
         }
-        let later = wasm_bindgen::closure::Closure::<dyn Fn()>::new(move || self.search_now(0));
+        let later = wasm_bindgen::closure::Closure::<dyn Fn()>::new(move || self.search_now());
         self.later.set_value(Some(
             later.as_ref().unchecked_ref::<js_sys::Function>().clone(),
         ));
         later.forget();
     }
+}
+
+/// Sends a search for `asked`: its first answer, or `group`'s verses from
+/// `offset`. Sent within the call; the answer is waited for.
+fn send(
+    asked: &Asked,
+    offset: i64,
+    group: Option<SearchGroup>,
+) -> impl Future<Output = Result<SearchAnswer, JsValue>> + use<> {
+    let sent = ipc::args(&SearchArgs {
+        query: &asked.query,
+        translation_code: &asked.translation_code,
+        offset,
+        book_id: asked.book_id,
+        group,
+    })
+    .map(|args| ipc::invoke_now::<SearchAnswer>("search", args));
+    async move { sent?.await }
+}
+
+/// The marker Leptos ends a drawn list with, if `parent` has one: what's put
+/// before it is where a list drawn afresh has its last item.
+fn closing_marker(parent: &Element) -> Option<web_sys::Node> {
+    parent
+        .last_child()
+        .filter(|node| node.node_type() == web_sys::Node::COMMENT_NODE)
+}
+
+/// An option's id: its place in the list.
+fn option_id(n: usize) -> String {
+    format!("palette-option-{n}")
 }
 
 /// Runs a command's action: its control, clicked as a reader would, or
@@ -969,11 +1195,11 @@ fn run(action: &Run) {
 }
 
 /// One `role="group"`, named by its heading.
-fn group_view(id: &str, label: &'static str, options: Vec<AnyView>) -> AnyView {
+fn group_view(id: &str, label: String, options: Vec<AnyView>) -> AnyView {
     let label_id = format!("palette-group-{id}");
     let labelled_by = label_id.clone();
     view! {
-        <div class="palette-group" role="group" aria-labelledby=labelled_by>
+        <div class=format!("palette-group is-{id}") role="group" aria-labelledby=labelled_by>
             <div class="palette-group-label" id=label_id role="presentation">{label}</div>
             {options}
         </div>
@@ -998,9 +1224,9 @@ fn go_to_view(
     view! {
         <div
             role="option"
-            id=format!("palette-option-{n}")
+            id=option_id(n)
             class="search-result search-go"
-            data-key="go"
+            data-key=text::GO_KEY
             aria-selected="false"
             aria-describedby="palette-group-goto"
             data-book=book_id.to_string()
@@ -1027,9 +1253,9 @@ fn command_view(n: usize, command: &Command) -> AnyView {
     view! {
         <div
             role="option"
-            id=format!("palette-option-{n}")
+            id=option_id(n)
             class=if command.reason.is_some() { "search-command is-disabled" } else { "search-command" }
-            data-key=format!("cmd:{}", command.id)
+            data-key=format!("{}{}", text::COMMAND_KEY, command.id)
             aria-selected="false"
             aria-describedby="palette-group-commands"
             aria-disabled=command.reason.map(|_| "true")
@@ -1088,8 +1314,9 @@ fn key_view(key: &str) -> Option<AnyView> {
 
 /// A verse that matched, the words found marked (as DOM nodes: the text is
 /// never markup), and its Open beside: pressed by the pointer only, as the
-/// box keeps focus (Alt+Enter is its key), so out of the Tab order.
-fn verse_view(n: usize, verse: &SearchVerse) -> AnyView {
+/// box keeps focus (Alt+Enter is its key), so out of the Tab order. It's
+/// described by its own group's heading, `group`'s.
+fn verse_view(n: usize, group: &str, verse: &SearchVerse) -> AnyView {
     let beside = beside_label(&verse.reference);
     let pieces = text::marked(&verse.text, &verse.marks)
         .into_iter()
@@ -1105,11 +1332,11 @@ fn verse_view(n: usize, verse: &SearchVerse) -> AnyView {
     view! {
         <div
             role="option"
-            id=format!("palette-option-{n}")
+            id=option_id(n)
             class="search-result"
-            data-key=format!("verse:{}:{}:{}", verse.book_id, verse.chapter, verse.verse)
+            data-key=verse_key(verse)
             aria-selected="false"
-            aria-describedby="palette-group-verses"
+            aria-describedby=format!("palette-group-{group}")
             data-book=verse.book_id.to_string()
             data-chapter=verse.chapter.to_string()
             data-verse-start=verse.verse.to_string()
@@ -1121,6 +1348,25 @@ fn verse_view(n: usize, verse: &SearchVerse) -> AnyView {
             <button type="button" class="search-beside" tabindex="-1" aria-label=beside title=BESIDE_TITLE>
                 {OPEN_BESIDE}
             </button>
+        </div>
+    }
+    .into_any()
+}
+
+/// The row that ends the book's group while it has more verses: an option,
+/// so ↓ and Enter reach it, but no verse.
+fn more_view(n: usize, group: &str, label: String) -> AnyView {
+    view! {
+        <div
+            role="option"
+            id=option_id(n)
+            class="search-book-more"
+            data-key=text::MORE_KEY
+            aria-selected="false"
+            aria-describedby=format!("palette-group-{group}")
+            data-more=""
+        >
+            {label}
         </div>
     }
     .into_any()

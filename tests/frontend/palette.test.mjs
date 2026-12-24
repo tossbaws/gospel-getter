@@ -400,7 +400,7 @@ test('commands follow the state: Compare with while comparing, Layout disabled t
     }));
 
 test('a word search keeps Enter as it was: nothing until a verse is chosen', () =>
-    withApp({ translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         await type(app, 'shepherd');
         assert.deepEqual(groupLabels(app), ['Verses']);
         assert.equal(active(app), null);
@@ -446,7 +446,7 @@ test('a book’s name alone offers Go to its first chapter first, with the verse
         assert.equal(groups(app)[0].options[0].textContent.trim(), 'Go to Psalms 1');
         app.key('ArrowDown', {}, input(app));
         const verse = active(app);
-        assert.equal(app.document.getElementById(verse.getAttribute('aria-describedby')).textContent, 'Verses');
+        assert.match(app.document.getElementById(verse.getAttribute('aria-describedby')).textContent, /^In Psalms \(\d+\)$/);
         before = app.calls.length;
         await enter(app);
         await app.idle(before, 'get_reading');
@@ -478,7 +478,7 @@ test('a book no verse names still offers Go to; numbered books and abbreviations
     }));
 
 test('a book that is also a common word goes first too, its commands and verses below', () =>
-    withApp({ book: 'Genesis', chapter: 1, translation: 'web' }, async (app) => {
+    withApp({ book: 'Esther', chapter: 1, translation: 'web' }, async (app) => {
         await type(app, 'mark');
         assert.deepEqual(groupLabels(app), ['Go to', 'Commands', 'Verses']);
         assert.equal(groups(app)[0].options[0].textContent.trim(), 'Go to Mark 1');

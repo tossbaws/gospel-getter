@@ -659,6 +659,9 @@ fn answered(
         },
     );
     render_current(pane);
+    if pane == pane::active() {
+        crate::search::book_shown();
+    }
     save_position(
         pane,
         Position {
@@ -1192,6 +1195,12 @@ pub fn loads() -> u64 {
     pane::shown().map(|pane| with(pane, |s| s.load_token)).sum()
 }
 
+/// The book on screen in `pane` (`None` before its first chapter): the one
+/// whose verses a search shows first. Read only.
+pub fn book(pane: PaneId) -> Option<i64> {
+    with(pane, |s| s.reading.as_ref().map(|here| here.book_id))
+}
+
 /// What the palette's commands need of the reader: the chapters (as the
 /// active pane says, which ← and → go by) and books around the one on
 /// screen there, and its history either way.
@@ -1636,6 +1645,7 @@ pub fn activated(pane: PaneId) {
         crate::picker::show_current(pane, here.book_id, here.chapter);
     }
     show_nav(pane);
+    crate::search::book_shown();
 }
 
 /// The panes changed (one opened beside `pane`, or closed): its chapter

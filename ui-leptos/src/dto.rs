@@ -36,7 +36,7 @@ pub use crate::wire::{
     CopyFormatsDto as CopyFormats, DownloadEvent, FindingDto as Finding,
     FindingRequestDto as FindingRequest, GoToDto as GoTo, NoteLinkDto as NoteLink, NotedBook,
     NotesExportOutcome as ExportOutcome, NotesFolderOutcome as FolderOutcome, PreviousInfo,
-    SearchDto as SearchAnswer, SearchResultDto as SearchVerse, Span as NoteSpan,
+    SearchDto as SearchAnswer, SearchGroup, SearchResultDto as SearchVerse, Span as NoteSpan,
     TranslationDto as Translation, XrefDto as Xref,
 };
 // A commentary's parts, which only `text`'s tests build.
@@ -404,6 +404,10 @@ pub struct SearchArgs<'a> {
     pub query: &'a str,
     pub translation_code: &'a str,
     pub offset: i64,
+    /// The book being read, whose verses come first.
+    pub book_id: Option<i64>,
+    /// The group a later page goes on with.
+    pub group: Option<SearchGroup>,
 }
 
 // ---- The reader.

@@ -39,13 +39,16 @@ pub fn thousands(n: i64) -> String {
 
 /// The status line for a page of verses: how many verses in `code`
 /// (the translation searched, any case) have every term, and how many are
-/// shown so far if not all. With `go_to` (a book typed by name alone: its
-/// first chapter's reference), Enter goes there first, and it says so.
+/// shown so far if not all. With `book` (the book being read and how many
+/// of them are in it, when it has any), it says so, or that they all are.
+/// With `go_to` (a book typed by name alone: its first chapter's reference),
+/// Enter goes there first, and it says so.
 pub fn verses_status(
     total: i64,
     shown: i64,
     code: &str,
     terms: &[String],
+    book: Option<(&str, i64)>,
     go_to: Option<&str>,
 ) -> String {
     let code = code.to_uppercase();
@@ -65,12 +68,18 @@ pub fn verses_status(
     } else {
         format!("{} verses", thousands(total))
     };
+    let in_book = match book {
+        Some((name, 1)) if total == 1 => format!(", in {name}"),
+        Some((name, n)) if n == total => format!(", all in {name}"),
+        Some((name, n)) => format!(", {} in {name}", thousands(n)),
+        None => String::new(),
+    };
     let showing = if shown < total {
         format!(", showing {}", thousands(shown))
     } else {
         String::new()
     };
-    let verses = format!("{count} in the {code}{showing}");
+    let verses = format!("{count} in the {code}{in_book}{showing}");
     match go_to {
         Some(go_to) => format!("{go_to}, or ↓ for the {verses}."),
         None => format!("{verses}."),
@@ -87,10 +96,11 @@ pub fn search_status(
     shown: i64,
     code: &str,
     terms: &[String],
+    book: Option<(&str, i64)>,
     go_to: Option<&str>,
     only_first: Option<usize>,
 ) -> String {
-    let status = verses_status(total, shown, code, terms, go_to);
+    let status = verses_status(total, shown, code, terms, book, go_to);
     match only_first {
         None => status,
         Some(n) if total == 0 => {
@@ -129,11 +139,39 @@ pub fn more_label(shown: i64, page_size: i64, total: i64) -> String {
     )
 }
 
+/// The heading over the matches when none are in the book being read.
+pub const VERSES: &str = "Verses";
+
+/// The heading over the matches in the book being read, `total` of them.
+pub fn book_heading(name: &str, total: i64) -> String {
+    format!("In {name} ({})", thousands(total))
+}
+
+/// The heading over the matches in every other book, `total` of them.
+pub fn rest_heading(total: i64) -> String {
+    format!("Rest of the Bible ({})", thousands(total))
+}
+
+/// [`more_label`] for the row that ends the book's group.
+pub fn book_more_label(name: &str, shown: i64, page_size: i64, total: i64) -> String {
+    format!(
+        "Show {} more in {name} (of {})",
+        thousands(page_size.min(total - shown)),
+        thousands(total)
+    )
+}
+
+/// The options' keys: a Go to, a command, and the row that shows more of the
+/// book's verses. A verse's is `verse:<book>:<chapter>:<verse>`.
+pub const GO_KEY: &str = "go";
+pub const COMMAND_KEY: &str = "cmd:";
+pub const MORE_KEY: &str = "more:book";
+
 /// Which option is active once the list is drawn, given the options' keys
 /// in order: if the reader chose one with the arrows, that one, if it's
 /// still there; otherwise, while typing, the first if it's a Go to or a
 /// command (so Enter goes there or runs it, as Enter on a reference always
-/// has); with the empty box, or verses first, none until ↓.
+/// has); with the empty box, or anything else first, none until ↓.
 pub fn active_after_drawing(
     keys: &[String],
     moved: bool,
@@ -144,7 +182,7 @@ pub fn active_after_drawing(
         return keys.iter().position(|k| Some(k.as_str()) == chosen);
     }
     match keys.first() {
-        Some(first) if !empty && !first.starts_with("verse:") => Some(0),
+        Some(first) if !empty && (first == GO_KEY || first.starts_with(COMMAND_KEY)) => Some(0),
         _ => None,
     }
 }
@@ -216,23 +254,23 @@ mod tests {
     fn the_status_says_how_many_and_how_many_are_shown() {
         let terms = keys(&["faith", "hope"]);
         assert_eq!(
-            verses_status(0, 0, "kjv", &terms, None),
+            verses_status(0, 0, "kjv", &terms, None, None),
             "No verses in the KJV contain all of: faith, hope."
         );
         assert_eq!(
-            verses_status(1, 1, "web", &terms, None),
+            verses_status(1, 1, "web", &terms, None, None),
             "1 verse in the WEB."
         );
         assert_eq!(
-            verses_status(12, 12, "kjv", &terms, None),
+            verses_status(12, 12, "kjv", &terms, None, None),
             "12 verses in the KJV."
         );
         assert_eq!(
-            verses_status(1234, 50, "WEB", &terms, None),
+            verses_status(1234, 50, "WEB", &terms, None, None),
             "1,234 verses in the WEB, showing 50."
         );
         assert_eq!(
-            verses_status(1234, 1234, "bsb", &terms, None),
+            verses_status(1234, 1234, "bsb", &terms, None, None),
             "1,234 verses in the BSB."
         );
         assert_eq!(failed("Search failed."), "Search failed: Search failed.");
@@ -246,20 +284,27 @@ mod tests {
     fn a_book_alone_says_enter_goes_to_its_first_chapter() {
         let psalms = keys(&["psalms"]);
         assert_eq!(
-            verses_status(42, 42, "kjv", &psalms, Some("Psalms 1")),
+            verses_status(42, 42, "kjv", &psalms, None, Some("Psalms 1")),
             "Press Enter to go to Psalms 1, or ↓ for the 42 verses in the KJV."
         );
         assert_eq!(
-            verses_status(1, 1, "web", &psalms, Some("Psalms 1")),
+            verses_status(1, 1, "web", &psalms, None, Some("Psalms 1")),
             "Press Enter to go to Psalms 1, or ↓ for the 1 verse in the WEB."
         );
         assert_eq!(
-            verses_status(1234, 50, "kjv", &keys(&["mark"]), Some("Mark 1")),
+            verses_status(1234, 50, "kjv", &keys(&["mark"]), None, Some("Mark 1")),
             "Press Enter to go to Mark 1, or ↓ for the 1,234 verses in the KJV, showing 50."
         );
         // No verse has the words: the chapter is still offered.
         assert_eq!(
-            verses_status(0, 0, "kjv", &keys(&["1", "cor"]), Some("1 Corinthians 1")),
+            verses_status(
+                0,
+                0,
+                "kjv",
+                &keys(&["1", "cor"]),
+                None,
+                Some("1 Corinthians 1")
+            ),
             "Press Enter to go to 1 Corinthians 1. No verses in the KJV contain all of: 1, cor."
         );
     }
@@ -271,41 +316,101 @@ mod tests {
         let terms = keys(&["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]);
         let named = "a, b, c, d, e, f, g, h, i, j, k, l";
         assert_eq!(
-            search_status(0, 0, "web", &terms, None, Some(12)),
+            search_status(0, 0, "web", &terms, None, None, Some(12)),
             format!(
                 "No verses in the WEB contain all of: {named}. Only those first 12 words were searched for."
             )
         );
         assert_eq!(
-            search_status(1, 1, "web", &terms, None, Some(12)),
+            search_status(1, 1, "web", &terms, None, None, Some(12)),
             format!("1 verse in the WEB. Only the first 12 words were searched for: {named}.")
         );
         assert_eq!(
-            search_status(1234, 100, "kjv", &terms, None, Some(12)),
+            search_status(1234, 100, "kjv", &terms, None, None, Some(12)),
             format!(
                 "1,234 verses in the KJV, showing 100. Only the first 12 words were searched for: {named}."
             )
         );
         assert_eq!(
-            search_status(3, 3, "kjv", &terms, Some("Psalms 1"), Some(12)),
+            search_status(3, 3, "kjv", &terms, None, Some("Psalms 1"), Some(12)),
             format!(
                 "Press Enter to go to Psalms 1, or ↓ for the 3 verses in the KJV. Only the first 12 words were searched for: {named}."
             )
         );
         assert_eq!(
-            search_status(0, 0, "kjv", &terms, Some("Psalms 1"), Some(12)),
+            search_status(0, 0, "kjv", &terms, None, Some("Psalms 1"), Some(12)),
             format!(
                 "Press Enter to go to Psalms 1. No verses in the KJV contain all of: {named}. Only those first 12 words were searched for."
             )
         );
         // Nothing left out: as ever.
         assert_eq!(
-            search_status(1, 1, "web", &terms, None, None),
-            verses_status(1, 1, "web", &terms, None)
+            search_status(1, 1, "web", &terms, None, None, None),
+            verses_status(1, 1, "web", &terms, None, None)
         );
         assert_eq!(
             phrase_too_long(12),
             "A search checks up to 12 words, so this phrase would be cut short. Try a shorter phrase, or fewer words around it."
+        );
+    }
+
+    #[test]
+    fn the_status_says_how_many_are_in_the_book_being_read() {
+        let terms = keys(&["righteousness"]);
+        let status = |total, shown, book| verses_status(total, shown, "web", &terms, book, None);
+        assert_eq!(
+            status(300, 55, Some(("Romans", 31))),
+            "300 verses in the WEB, 31 in Romans, showing 55."
+        );
+        assert_eq!(
+            status(12, 12, Some(("John", 5))),
+            "12 verses in the WEB, 5 in John."
+        );
+        assert_eq!(
+            status(31, 31, Some(("Romans", 31))),
+            "31 verses in the WEB, all in Romans."
+        );
+        assert_eq!(
+            status(1055, 50, Some(("Psalms", 1055))),
+            "1,055 verses in the WEB, all in Psalms, showing 50."
+        );
+        assert_eq!(
+            status(5795, 55, Some(("Psalms", 1631))),
+            "5,795 verses in the WEB, 1,631 in Psalms, showing 55."
+        );
+        assert_eq!(
+            status(1, 1, Some(("Romans", 1))),
+            "1 verse in the WEB, in Romans."
+        );
+        // The sentences around it keep their forms.
+        assert_eq!(
+            search_status(
+                60,
+                55,
+                "web",
+                &terms,
+                Some(("Mark", 6)),
+                Some("Mark 1"),
+                Some(12)
+            ),
+            "Press Enter to go to Mark 1, or ↓ for the 60 verses in the WEB, 6 in Mark, showing \
+             55. Only the first 12 words were searched for: righteousness."
+        );
+    }
+
+    #[test]
+    fn the_groups_say_their_book_and_how_many() {
+        assert_eq!(book_heading("Romans", 31), "In Romans (31)");
+        assert_eq!(book_heading("1 John", 1234), "In 1 John (1,234)");
+        assert_eq!(rest_heading(269), "Rest of the Bible (269)");
+        assert_eq!(rest_heading(5164), "Rest of the Bible (5,164)");
+        assert_eq!(
+            book_more_label("Romans", 5, 50, 31),
+            "Show 26 more in Romans (of 31)"
+        );
+        assert_eq!(
+            book_more_label("Psalms", 55, 50, 1631),
+            "Show 50 more in Psalms (of 1,631)"
         );
     }
 
@@ -339,6 +444,9 @@ mod tests {
         assert_eq!(active_after_drawing(&verses, false, None, false), None);
         assert_eq!(active_after_drawing(&commands, false, None, true), None);
         assert_eq!(active_after_drawing(&[], false, None, false), None);
+        // The row that shows more is never what Enter runs unasked.
+        let more = keys(&[MORE_KEY, "verse:1:1:1"]);
+        assert_eq!(active_after_drawing(&more, false, None, false), None);
         // Chosen with the arrows: kept, by its key, while it's there.
         assert_eq!(
             active_after_drawing(&verses, true, Some("verse:43:3:17"), false),

@@ -1522,6 +1522,7 @@ const UI_SCALED_AT_MEDIUM: &[(&str, &str, &str)] = &[
     (".search-status", "font-size", "0.8rem"),
     (".palette-group-label", "font-size", "0.7rem"),
     (".search-command", "font-size", "0.9rem"),
+    (".search-book-more", "font-size", "0.9rem"),
     (".palette-reason", "font-size", "0.78rem"),
     (".palette-key kbd", "font-size", "0.75rem"),
     (".search-result", "font-size", "0.9rem"),
@@ -4194,8 +4195,9 @@ fn blend(under: &str, rgb: &str, alpha: f64) -> String {
 /// The command palette and Copy as… are AA in every theme: the options'
 /// `--text`, and the group headings', reasons' and keys' `--text-dim`, on
 /// the opaque `--option-bg`; and on the active option's tint (`--accent`
-/// at 12% over it), `--text` only, so a disabled command's name and
-/// reason turn `--text` there. Copy chapter… is the keys' hint's
+/// at 12% over it), `--text`, so a disabled command's name and reason turn
+/// `--text` there, and the row that shows more of a book's verses, in
+/// `--accent`, leans toward `--text`. Copy chapter… is the keys' hint's
 /// `--text-dim` on the page (AA on every stop, tested with the hint).
 #[test]
 fn the_palette_and_copy_as_are_aa_in_every_theme() {
@@ -4226,9 +4228,14 @@ fn the_palette_and_copy_as_are_aa_in_every_theme() {
             .body
             .contains("background: var(--option-bg)")
     );
+    assert!(
+        screen_rule(&rules, ".search-book-more")
+            .body
+            .contains("color: var(--accent)")
+    );
     let tint = "rgba(var(--accent-rgb), 0.12)";
     assert!(
-        screen_rule(&rules, ".search-command:hover,\n        .search-command.is-active,\n        .search-result.is-active")
+        screen_rule(&rules, ".search-command:hover,\n        .search-command.is-active,\n        .search-book-more:hover,\n        .search-book-more.is-active,\n        .search-result.is-active")
             .body
             .contains(tint)
     );
@@ -4236,6 +4243,14 @@ fn the_palette_and_copy_as_are_aa_in_every_theme() {
         screen_rule(&rules, ".search-command.is-active .palette-label,\n        .search-command.is-active .palette-reason")
             .body
             .contains("color: var(--text)")
+    );
+    assert!(
+        screen_rule(
+            &rules,
+            ".search-book-more:hover,\n        .search-book-more.is-active"
+        )
+        .body
+        .contains("color: color-mix(in srgb, var(--accent) 85%, var(--text))")
     );
     for (theme, props) in theme_palettes(&rules) {
         let get = |name: &str| property(&props, name).to_owned();
@@ -4245,6 +4260,12 @@ fn the_palette_and_copy_as_are_aa_in_every_theme() {
         assert!(
             ratio >= 4.5,
             "{theme}: text on the active option is {ratio:.2}:1"
+        );
+        let more = blend(&get("--text"), &get("--accent-rgb"), 0.85);
+        let ratio = contrast_ratio(&more, &active);
+        assert!(
+            ratio >= 4.5,
+            "{theme}: the active row for more of a book's verses is {ratio:.2}:1"
         );
         // Why the active option's dim text turns --text: it isn't AA there
         // in every theme.
