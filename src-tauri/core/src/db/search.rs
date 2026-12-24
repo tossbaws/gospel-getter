@@ -568,6 +568,72 @@ pub async fn search_verses_in_book(
     search_rowids(pool, translation_id, rowids, query, limit, offset).await
 }
 
+/// How many verses of the translation match `query`, and how many of those
+/// are in one book: (every match, the book's). One pass over the matches
+/// gives both, so they can't disagree and cost what the total alone does.
+pub async fn count_matches(
+    pool: &SqlitePool,
+    translation_id: i64,
+    book_id: i64,
+    query: &SearchQuery,
+) -> anyhow::Result<(i64, i64)> {
+    if query.is_empty() {
+        return Ok((0, 0));
+    }
+    let (lo, hi) = translation_rowids(translation_id);
+    let (book_lo, book_hi) = book_rowids(translation_id, book_id);
+    sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(rowid >= $4 AND rowid < $5), 0) FROM verse_search \
+         WHERE verse_search MATCH $1 AND rowid >= $2 AND rowid < $3",
+    )
+    .bind(match_expression(query))
+    .bind(lo)
+    .bind(hi)
+    .bind(book_lo)
+    .bind(book_hi)
+    .fetch_one(pool)
+    .await
+    .context("Failed to count search results")
+}
+
+/// The page of [`search_verses_in_book`], without its count, for a caller
+/// with [`count_matches`]' own.
+pub async fn matches_in_book(
+    pool: &SqlitePool,
+    translation_id: i64,
+    book_id: i64,
+    query: &SearchQuery,
+    limit: i64,
+    offset: i64,
+) -> anyhow::Result<Vec<SearchHit>> {
+    let rowids = book_rowids(translation_id, book_id);
+    page_of_matches(
+        pool,
+        translation_id,
+        rowids,
+        NO_ROWIDS,
+        query,
+        limit,
+        offset,
+    )
+    .await
+}
+
+/// As [`matches_in_book`], in the rest of the translation: every match but
+/// that book's, in Bible order.
+pub async fn matches_outside_book(
+    pool: &SqlitePool,
+    translation_id: i64,
+    book_id: i64,
+    query: &SearchQuery,
+    limit: i64,
+    offset: i64,
+) -> anyhow::Result<Vec<SearchHit>> {
+    let rowids = translation_rowids(translation_id);
+    let book = book_rowids(translation_id, book_id);
+    page_of_matches(pool, translation_id, rowids, book, query, limit, offset).await
+}
+
 /// A page of the verses with every word and phrase of `query`, among the
 /// rowids from `lo` up to `hi`, all of one translation, and how many match.
 async fn search_rowids(
@@ -581,23 +647,52 @@ async fn search_rowids(
     if query.is_empty() {
         return Ok((0, Vec::new()));
     }
-    let expression = match_expression(query);
-
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM verse_search \
          WHERE verse_search MATCH $1 AND rowid >= $2 AND rowid < $3",
     )
-    .bind(&expression)
+    .bind(match_expression(query))
     .bind(lo)
     .bind(hi)
     .fetch_one(pool)
     .await
     .context("Failed to count search results")?;
+    let hits = page_of_matches(
+        pool,
+        translation_id,
+        (lo, hi),
+        NO_ROWIDS,
+        query,
+        limit,
+        offset,
+    )
+    .await?;
+    Ok((total, hits))
+}
 
-    let hits = sqlx::query_as::<_, SearchHit>(
+/// A range that holds no rowid: nothing for [`page_of_matches`] to leave out.
+const NO_ROWIDS: (i64, i64) = (0, 0);
+
+/// A page of the verses with every word and phrase of `query`, among the
+/// rowids from `lo` up to `hi`, all of one translation, leaving out those
+/// from `skip_lo` up to `skip_hi`.
+async fn page_of_matches(
+    pool: &SqlitePool,
+    translation_id: i64,
+    (lo, hi): (i64, i64),
+    (skip_lo, skip_hi): (i64, i64),
+    query: &SearchQuery,
+    limit: i64,
+    offset: i64,
+) -> anyhow::Result<Vec<SearchHit>> {
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    sqlx::query_as::<_, SearchHit>(
         "WITH page AS ( \
              SELECT rowid AS id FROM verse_search \
              WHERE verse_search MATCH $1 AND rowid >= $2 AND rowid < $3 \
+                 AND NOT (rowid >= $9 AND rowid < $10) \
              ORDER BY rowid LIMIT $4 OFFSET $5 \
          ) \
          SELECT v.book_id, v.chapter, v.verse, v.text FROM page \
@@ -607,7 +702,7 @@ async fn search_rowids(
              AND v.verse = page.id % $8 AND v.text <> '' \
          ORDER BY page.id",
     )
-    .bind(&expression)
+    .bind(match_expression(query))
     .bind(lo)
     .bind(hi)
     .bind(limit)
@@ -615,9 +710,9 @@ async fn search_rowids(
     .bind(translation_id)
     .bind(BOOK_STRIDE)
     .bind(CHAPTER_STRIDE)
+    .bind(skip_lo)
+    .bind(skip_hi)
     .fetch_all(pool)
     .await
-    .context("Failed to fetch search results")?;
-
-    Ok((total, hits))
+    .context("Failed to fetch search results")
 }

@@ -391,6 +391,7 @@ impl Search {
                 results,
                 go_to,
                 only_first,
+                book: _,
             } => {
                 let page = results.len();
                 let code = if translation_code.is_empty() {

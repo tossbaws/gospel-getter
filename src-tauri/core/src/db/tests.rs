@@ -13,7 +13,10 @@ use super::notes::{
     MAX_NOTE_CHARS, MAX_NOTES, MAX_TOTAL_NOTE_CHARS, NoteLimit, Passage, add_note, delete_note,
     list_notes, notes_overlapping, update_note,
 };
-use super::search::{SEARCH_CONTENT_VERSION, search_verses};
+use super::search::{
+    SEARCH_CONTENT_VERSION, SearchHit, count_matches, matches_in_book, matches_outside_book,
+    search_verses,
+};
 use super::test_support::{
     KJV_TAKEN_VERSE, TempDb, WEB_UNNUMBERED, as_2_29_0_left_it, as_2_29_1_left_it, bundled,
     bundled_bsb, empty_web_verses, fill_notes, fresh_database, indexed_web_unnumbered,
@@ -1613,6 +1616,79 @@ async fn bookmarks_follow_each_translations_own_verse_numbering() {
     assert_eq!(m_kjv.bookmark, m_web.bookmark);
 }
 
+/// Every page of one group of a search, `limit` verses at a time, until one
+/// comes back empty (the page past the end), each but the last full.
+async fn every_page<F>(limit: i64, page: impl Fn(i64) -> F) -> Vec<SearchHit>
+where
+    F: Future<Output = anyhow::Result<Vec<SearchHit>>>,
+{
+    let mut all: Vec<SearchHit> = Vec::new();
+    loop {
+        let offset = i64::try_from(all.len()).unwrap();
+        let hits = page(offset).await.unwrap();
+        if hits.is_empty() {
+            return all;
+        }
+        assert!(
+            offset % limit == 0,
+            "a short page before the last, at {offset}"
+        );
+        all.extend(hits);
+    }
+}
+
+/// The book's matches and the rest's are together exactly every match: none
+/// in both, none lost, each in Bible order, page by page, and the counts are
+/// theirs. For common, rare, several and quoted words, in each translation,
+/// from its first, middle and last books, and from one with no match.
+#[tokio::test]
+async fn a_books_matches_and_the_rest_are_every_match_once() {
+    let (_db, pool) = fresh_database("search_book_first").await;
+    let pool = pool.read();
+    let mut in_book_seen = 0;
+    for typed in ["light", "\"love one another\"", "faith hope", "keeper"] {
+        let query = search_query(typed);
+        for translation in [KJV, WEB, BSB] {
+            let (total, every) = search_verses(pool, translation, &query, 10_000, 0)
+                .await
+                .unwrap();
+            assert!(total > 0, "{typed} in {translation}");
+            for book in [1, 8, 19, 43, 62, 66] {
+                let what = format!("{typed} in {translation}, book {book}");
+                let (all, in_book) = count_matches(pool, translation, book, &query)
+                    .await
+                    .unwrap();
+                let inside = every_page(7, |offset| {
+                    matches_in_book(pool, translation, book, &query, 7, offset)
+                })
+                .await;
+                let outside = every_page(50, |offset| {
+                    matches_outside_book(pool, translation, book, &query, 50, offset)
+                })
+                .await;
+                assert_eq!(all, total, "{what}");
+                assert_eq!(inside.len(), usize::try_from(in_book).unwrap(), "{what}");
+                in_book_seen += in_book;
+                let (book_only, rest): (Vec<_>, Vec<_>) =
+                    every.iter().cloned().partition(|hit| hit.book_id == book);
+                assert_eq!(inside, book_only, "{what}");
+                assert_eq!(outside, rest, "{what}");
+            }
+        }
+    }
+    assert!(in_book_seen > 0);
+
+    // Nothing to search for finds nothing.
+    let none = terms(&[]);
+    assert_eq!(count_matches(pool, WEB, 45, &none).await.unwrap(), (0, 0));
+    assert!(
+        matches_outside_book(pool, WEB, 45, &none, 50, 0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
 /// Times representative searches over the full Bible. Ignored by default
 /// because timing depends on the machine and build profile; run with
 /// `cargo test --release search_timing -- --ignored --nocapture`.
@@ -1678,6 +1754,41 @@ async fn search_timing() {
                 hits.len()
             );
         }
+    }
+    // The search the app makes from a book being read: both counts, the
+    // book's first verses and the rest's first page, beside today's one
+    // list. Medians of 21, as a single run is mostly noise.
+    for (word, book) in [
+        ("the", 19),
+        ("and", 19),
+        ("yahweh", 19),
+        ("righteousness", 45),
+    ] {
+        let query = terms(&[word]);
+        let (mut one_list, mut grouped) = (Vec::new(), Vec::new());
+        for _ in 0..21 {
+            let started = Instant::now();
+            search_verses(pool.read(), WEB, &query, 50, 0)
+                .await
+                .unwrap();
+            one_list.push(started.elapsed());
+            let started = Instant::now();
+            count_matches(pool.read(), WEB, book, &query).await.unwrap();
+            matches_in_book(pool.read(), WEB, book, &query, 5, 0)
+                .await
+                .unwrap();
+            matches_outside_book(pool.read(), WEB, book, &query, 50, 0)
+                .await
+                .unwrap();
+            grouped.push(started.elapsed());
+        }
+        one_list.sort();
+        grouped.sort();
+        println!(
+            "{word:?} from book {book}: one list {:?}, book first {:?}",
+            one_list[10], grouped[10]
+        );
+        worst = worst.max(grouped[10]);
     }
     println!("slowest: {worst:?}");
     assert!(worst.as_millis() < 100, "slowest search took {worst:?}");

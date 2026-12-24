@@ -110,15 +110,21 @@ pub enum SearchDto {
     /// phrase would be cut short or left out (`query::search_query_cuts_phrase`),
     /// so nothing was searched for.
     PhraseTooLong { max_words: usize },
-    /// One page of matching verses, in Bible order.
+    /// One page of matching verses, in Bible order; or, for a search from
+    /// the book being read that has matches there (`book`), its verses and
+    /// the rest of the Bible's apart, no verse in both.
     Text {
         /// What was searched for, as the status line says it: each phrase
         /// in curly quotes, then each word (`SearchQuery::labels`).
         terms: Vec<String>,
+        /// Every verse that matches, the book's among them.
         total: i64,
+        /// Where the page starts: among every match, or in its own group
+        /// (`SearchGroup`).
         offset: i64,
         /// How many verses a page holds (`commands::SEARCH_PAGE_SIZE`).
         page_size: i64,
+        /// With `book`, the rest of the Bible's.
         results: Vec<SearchResultDto>,
         /// When what was typed is a book's name alone, that book's first
         /// chapter, offered before the verses; left out otherwise.
@@ -129,7 +135,34 @@ pub enum SearchDto {
         /// otherwise (`query::search_query_drops_words`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         only_first: Option<usize>,
+        /// The matches in the book being read, when it was given and has
+        /// any; left out otherwise.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        book: Option<SearchBookDto>,
     },
+}
+
+/// The book being read's own matches, shown before the rest of the Bible's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchBookDto {
+    pub book_id: i64,
+    /// e.g. "Romans": the heading, the status line and Show more all say it.
+    pub name: String,
+    /// How many of the search's `total` are in this book.
+    pub total: i64,
+    /// This page's, in Bible order: none when the page is the rest's.
+    pub results: Vec<SearchResultDto>,
+}
+
+/// Which of a search's two groups a later page goes on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SearchGroup {
+    /// The book being read's verses.
+    Book,
+    /// Every other book's.
+    Rest,
 }
 
 /// A matching verse.
@@ -204,6 +237,12 @@ mod tests {
     }
 
     #[test]
+    fn search_group() {
+        pin(&SearchGroup::Book, r#""book""#);
+        pin(&SearchGroup::Rest, r#""rest""#);
+    }
+
+    #[test]
     fn go_to_chapter() {
         pin(
             &go_to(),
@@ -247,6 +286,7 @@ mod tests {
             results: vec![result()],
             go_to: None,
             only_first: None,
+            book: None,
         };
         pin(
             &text,
@@ -260,6 +300,7 @@ mod tests {
             results: vec![],
             go_to: Some(go_to()),
             only_first: None,
+            book: None,
         };
         pin(
             &book,
@@ -273,10 +314,30 @@ mod tests {
             results: vec![],
             go_to: None,
             only_first: Some(12),
+            book: None,
         };
         pin(
             &cut,
             r#"{"kind":"text","terms":["“love one”","world"],"total":0,"offset":0,"pageSize":50,"results":[],"onlyFirst":12}"#,
+        );
+        let grouped = SearchDto::Text {
+            terms: vec!["love".into()],
+            total: 9,
+            offset: 0,
+            page_size: 50,
+            results: vec![],
+            go_to: None,
+            only_first: None,
+            book: Some(SearchBookDto {
+                book_id: 43,
+                name: "John".into(),
+                total: 9,
+                results: vec![result()],
+            }),
+        };
+        pin(
+            &grouped,
+            r#"{"kind":"text","terms":["love"],"total":9,"offset":0,"pageSize":50,"results":[],"book":{"bookId":43,"name":"John","total":9,"results":[{"bookId":43,"chapter":3,"verse":16,"reference":"John 3:16","text":"the verse's words","marks":[[4,9]]}]}}"#,
         );
         pin(
             &SearchDto::PhraseTooLong { max_words: 12 },
