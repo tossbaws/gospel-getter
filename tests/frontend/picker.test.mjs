@@ -42,6 +42,7 @@ test('the page is the chapter: no masthead, and the reference button says where 
         const before = [];
         for (let el = $(app, 'reading-pane').previousElementSibling; el; el = el.previousElementSibling) before.push(el);
         assert.deepEqual(before.map((el) => el.tagName), ['P', 'H1']);
+        assert.equal(before[0].id, 'reader-notice');
         assert.ok(before[0].hidden);
         assert.equal(before[1].className, 'visually-hidden');
 

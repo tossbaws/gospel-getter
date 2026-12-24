@@ -686,41 +686,6 @@ fn a_note_open_in_place_is_a_layer_over_its_neighbors() {
     }
 }
 
-/// Regression guard for GH-5: the random chapter control must be a real,
-/// labeled `<button>` (not a link or a bare clickable `<div>`) so it's
-/// reachable and announced correctly by assistive tech.
-#[test]
-fn random_chapter_control_is_a_real_labeled_button() {
-    let id_pos = HTML
-        .find(r#"id="random-chapter-btn""#)
-        .expect("a #random-chapter-btn control should exist in ui/index.html");
-
-    let tag_start = HTML[..id_pos]
-        .rfind("<button")
-        .expect("the random chapter control should be a <button> element");
-    let tag_end = HTML[tag_start..]
-        .find('>')
-        .map(|i| tag_start + i)
-        .expect("the random chapter button's opening tag should be closed");
-    let opening_tag = &HTML[tag_start..=tag_end];
-    assert!(
-        opening_tag.contains(r#"type="button""#),
-        "random chapter control should be an explicit type=\"button\", not a \
-         form-submitting default"
-    );
-
-    let close_pos = HTML[tag_end..]
-        .find("</button>")
-        .map(|i| tag_end + i)
-        .expect("the random chapter button should have a matching </button>");
-    let label = HTML[tag_end + 1..close_pos].trim();
-    assert!(
-        !label.is_empty(),
-        "random chapter button should have a non-empty visible label so its \
-         accessible name isn't blank"
-    );
-}
-
 /// The frontend must talk to the backend only through Tauri's typed
 /// `invoke()` bridge — no `fetch()`/HTTP calls, and no reliance on
 /// `@tauri-apps/api` being bundled by a Node build step (the app must load
@@ -1971,7 +1936,8 @@ fn the_bar_s_history_and_chapter_controls_are_ghost_svg_buttons() {
         ("chapter-next", "Next chapter", Some("ArrowRight")),
     ] {
         let tag = tag_of(id);
-        assert!(tag.starts_with(r#"<button type="button""#), "#{id}");
+        assert!(tag.starts_with("<button "), "#{id}");
+        assert!(tag.contains(r#" type="button""#), "#{id}");
         assert!(tag.contains(r#"class="bar-btn"#), "#{id}");
         assert!(tag.contains(&format!(r#"aria-label="{label}""#)), "#{id}");
         if let Some(keys) = keys {
@@ -3635,8 +3601,10 @@ fn literata_is_bundled_for_scripture_and_the_ui_uses_the_sans() {
 
 /// The masthead is gone: no `<header>` with the name, "The Holy Bible" and
 /// Random chapter, and none of their styles. The page's only `<h1>` names
-/// the app for screen readers; the chapter heading is the first thing on
-/// screen under the bar.
+/// the app for screen readers, and the notice line is hidden until the
+/// app's code has something to say, so before it runs the chapter heading is
+/// the first thing on screen under the bar. That nothing else comes before
+/// the chapter, in the page as loaded, is picker.test.mjs's.
 #[test]
 fn there_is_no_masthead() {
     let rules = rules();
@@ -3659,19 +3627,8 @@ fn there_is_no_masthead() {
     let tag = &HTML[h1..h1 + HTML[h1..].find('>').unwrap()];
     assert!(tag.contains(r#"class="visually-hidden""#), "{tag}");
     assert_eq!(HTML.matches("<h1").count(), 1);
-    // Between the top of the page and the chapter: only that heading and
-    // the notice line (hidden unless there's something to say).
-    let main = HTML.find(r#"<main class="container">"#).expect("<main>");
-    let pane = HTML.find(r#"<div id="reading-pane">"#).unwrap();
-    let before: Vec<&str> = HTML[main..pane]
-        .lines()
-        .skip(1)
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    assert_eq!(before.len(), 2, "{before:?}");
-    assert!(before[0].starts_with(r#"<h1 class="visually-hidden">"#));
-    assert!(before[1].starts_with(r#"<p id="reader-notice""#) && before[1].contains(" hidden>"));
+    let notice = tag_of("reader-notice");
+    assert!(notice.contains(" hidden"), "{notice}");
 }
 
 /// The reference button sits at the left of the bar (after only the
@@ -3735,7 +3692,10 @@ fn the_reference_button_says_where_the_reader_is() {
 }
 
 /// The picker is one `<nav>` landmark, "Books and chapters": Random
-/// chapter, then each testament's books under its heading. As a popover
+/// chapter, then each testament's books under its heading. Random chapter
+/// is a real `<button type="button">` (GH-5): a link or a bare clickable
+/// `<div>` isn't reached or announced as a control by assistive tech. Its
+/// words, and that it reads a chapter, are picker.test.mjs's. As a popover
 /// it's a dialog (the surfaces set the role; picker.test.mjs checks both
 /// shapes, its books' disclosures and the marks), and both the reference
 /// button and the sidebar's button control it.
@@ -5313,23 +5273,15 @@ fn every_link_out_of_the_app_is_opened_by_the_backend() {
 
 /// A Check now that times out says what the backend says when GitHub
 /// can't be reached, word for word: the backend gives the check up itself
-/// (`updater::CHECK_TIMEOUT`, 20 s) with its own message, so neither the
-/// page nor its Rust pieces keep a copy of the message or a timer of their
-/// own.
+/// (`updater::CHECK_TIMEOUT`, whose length updater.rs's tests pin) with its
+/// own message, so neither the page nor its Rust pieces keep a copy of the
+/// message, and the page keeps no timer of its own (`withinUpdateCheckTime`).
 #[test]
 fn a_timed_out_update_check_says_the_backends_offline_message() {
     let offline = gospel_getter_lib::updater::messages::OFFLINE;
-    assert_eq!(
-        gospel_getter_lib::updater::CHECK_TIMEOUT,
-        std::time::Duration::from_secs(20)
-    );
     for (file, source) in std::iter::once(("index.html", HTML)).chain(PIECES.iter().copied()) {
         assert!(!source.contains(offline), "{file} repeats the message");
         assert!(!source.contains("Couldn’t reach GitHub"), "{file}");
-        assert!(
-            !source.contains("20000") && !source.contains("20_000"),
-            "{file}"
-        );
     }
     assert!(!HTML.contains("withinUpdateCheckTime"));
 }
