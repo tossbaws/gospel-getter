@@ -149,6 +149,8 @@ test('Check now says when the app is up to date', () =>
         await click(app, $(app, 'update-check-btn'), 'check_for_update');
         assert.equal(checkStatus(app).textContent, `Gospel Getter ${VERSION} is the latest version.`);
         assert.ok(!checkStatus(app).classList.contains('is-error'));
+        assert.ok(!checkStatus(app).classList.contains('visually-hidden'));
+        assert.equal(aboutUpdate(app).hidden, true);
         assert.equal(banner(app).hidden, true);
         assert.equal($(app, 'update-check-btn').disabled, false);
     }));
@@ -175,13 +177,16 @@ test('offline: the check at startup is silent, Check now says what went wrong', 
 
         app.open('about');
         const button = $(app, 'update-check-btn');
+        const before = app.calls.length;
         app.click(button);
         assert.equal(checkStatus(app).textContent, 'Checking for updates…');
         assert.equal(button.disabled, true, 'one check at a time');
-        await app.idle(0, 'check_for_update');
+        await app.idle(before, 'check_for_update');
         assert.equal(checkStatus(app).textContent, OFFLINE);
         assert.ok(checkStatus(app).classList.contains('is-error'));
         assert.equal(button.disabled, false);
+        assert.equal(aboutUpdate(app).hidden, true);
+        assert.equal(banner(app).hidden, true);
     }));
 
 test('a build that can’t update itself offers the download page instead', () =>
@@ -387,23 +392,6 @@ test('an update with no notes shows no notes box in About', () =>
         assert.equal(aboutUpdate(app).hidden, false);
         assert.equal(notesBox(app).hidden, true);
     }));
-
-test('About’s check finding nothing, or failing, shows no update', async () => {
-    await withApp({}, async (app) => {
-        await checkInAbout(app);
-        assert.equal(checkStatus(app).textContent, `Gospel Getter ${VERSION} is the latest version.`);
-        assert.ok(!checkStatus(app).classList.contains('visually-hidden'));
-        assert.equal(aboutUpdate(app).hidden, true);
-        assert.equal(banner(app).hidden, true);
-    });
-    await withApp({ update: { check: { problem: 'offline' } } }, async (app) => {
-        await checkInAbout(app);
-        assert.equal(checkStatus(app).textContent, OFFLINE);
-        assert.ok(checkStatus(app).classList.contains('is-error'));
-        assert.equal(aboutUpdate(app).hidden, true);
-        assert.equal(banner(app).hidden, true);
-    });
-});
 
 test('the launch check finishing while About is open shows the update in About, not the banner', () =>
     withApp({ update: { check: FOUND }, hold: ['check_for_update'] }, async (app) => {
