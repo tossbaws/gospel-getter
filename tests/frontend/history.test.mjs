@@ -5,7 +5,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backend, closeBridge, el, openApp, pickerChapter, settle, waitFor, where, withApp } from './harness.mjs';
+import { askedSince, backend, closeBridge, el, openApp, pickerChapter, settle, waitFor, where, withApp } from './harness.mjs';
 
 after(closeBridge);
 
@@ -54,7 +54,7 @@ test('a picker jump records; Back and Forward return, and the webview’s own hi
         const before = app.calls.length;
         app.window.dispatchEvent(new app.window.PopStateEvent('popstate', { state: { bookId: 43, chapter: 3 } }));
         await app.idle(before);
-        assert.equal(app.calls.length, before);
+        assert.deepEqual(askedSince(app, before), []);
         assert.equal(app.heading(), 'Psalms 23');
         assert.equal(app.window.history.length, length);
     }));

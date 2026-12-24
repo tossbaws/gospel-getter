@@ -8,7 +8,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backend, bookId, closeBridge, el as $, openApp, settle, withApp } from './harness.mjs';
+import { askedSince, backend, bookId, closeBridge, el as $, openApp, settle, withApp } from './harness.mjs';
 
 after(closeBridge);
 
@@ -155,7 +155,7 @@ for (const [route, dismiss] of [
             assert.equal(isOpen(app), false);
             assert.ok(!overlay(app).contains(app.document.activeElement), 'focus left inside the closed welcome');
             assert.equal(app.heading(), 'Genesis 1', 'the reader stays where they are');
-            assert.deepEqual(app.calls.slice(before).map((c) => c.cmd), []);
+            assert.deepEqual(askedSince(app, before), []);
             storage = app.storage();
             assert.equal(storage['gospel-getter-welcome'], 'seen');
         });
@@ -259,7 +259,7 @@ test('the reader\'s shortcuts don\'t run while the welcome is open', () =>
         assert.equal(app.isComparing(), false);
         assert.equal(app.storage()['gospel-getter-compare'], undefined);
         assert.equal(app.heading(), 'Genesis 1');
-        assert.deepEqual(app.calls.slice(before).map((c) => c.cmd), []);
+        assert.deepEqual(askedSince(app, before), []);
         assert.ok(panel(app).contains(app.document.activeElement));
 
         // Escape closes only the welcome; then the shortcuts work again.

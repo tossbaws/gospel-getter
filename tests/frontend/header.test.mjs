@@ -9,7 +9,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backend, bookId, clickAndWaitForCalls as clickAndWait, closeBridge, el as $, isOpen, openApp, setUpdate, shownOnScreen, storedVerse, withApp } from './harness.mjs';
+import { askedSince, backend, bookId, clickAndWaitForCalls as clickAndWait, closeBridge, el as $, isOpen, openApp, setUpdate, shownOnScreen, storedVerse, withApp } from './harness.mjs';
 
 after(closeBridge);
 
@@ -290,7 +290,7 @@ test('the translation button switches the translation through the existing path,
         const again = app.calls.length;
         app.click(segments(app, 'translation-choices').find((b) => b.dataset.value === 'web'));
         await app.idle(again);
-        assert.equal(app.calls.length, again);
+        assert.deepEqual(askedSince(app, again), []);
     }));
 
 test('Compare sits with the translations and C still toggles it; Reading mode leaves Aa for the exit button', () =>
