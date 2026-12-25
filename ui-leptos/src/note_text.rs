@@ -1,8 +1,9 @@
 //! The note editor's rules and words: how long a note may be, when Save can
 //! save, what the length line says, whether a note has changed, and whose
 //! other notes it lists; and its drafts: which draft is whose, which are
-//! kept and for how long, and when one is offered back. Kept free of the
-//! DOM so it is tested natively (`cargo test`).
+//! kept and for how long, when one is offered back, which of them the
+//! Library lists and what bringing one back does. Kept free of the DOM so
+//! it is tested natively (`cargo test`).
 
 use serde::{Deserialize, Serialize};
 
@@ -147,6 +148,43 @@ pub struct Draft {
     pub at: f64,
 }
 
+/// The saved note a draft may be an edit of: the verses it's on, and what
+/// it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Saved<'a> {
+    pub passage: DraftPassage,
+    pub text: &'a str,
+}
+
+impl Draft {
+    /// The saved note this is an edit of, by its id; `None` for a new
+    /// note's draft.
+    pub fn edits_note(&self) -> Option<i64> {
+        note_of(&self.key)
+    }
+
+    /// Whether there's something to go on with: kept within [`DRAFT_DAYS`]
+    /// of `now` (or in the future, see `within_days`), on the verses the
+    /// note is on, its text something other than what's saved. The one rule
+    /// for offering a draft in the editor ([`Drafts::offer`]) and for
+    /// listing it in the Library ([`Drafts::listed`]), so the Library never
+    /// lists one the editor would open without.
+    fn continues(&self, saved: Saved<'_>, now: f64) -> bool {
+        self.passage == saved.passage
+            && within_days(self.at, now)
+            && worth_keeping(&self.text, saved.text)
+    }
+}
+
+/// What bringing a discarded draft back did ([`Drafts::put_back`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PutBack {
+    Back,
+    /// Something has been typed on the same note since: that draft stays,
+    /// and the discarded one isn't kept.
+    NewerKept,
+}
+
 /// Every draft, oldest first: what local storage holds under
 /// [`DRAFTS_KEY`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -190,6 +228,49 @@ impl Drafts {
         self.drafts.len() != before
     }
 
+    /// Forgets the draft `key`, and gives it back, for its Undo.
+    pub fn take(&mut self, key: &str) -> Option<Draft> {
+        let index = self.drafts.iter().position(|d| d.key == key)?;
+        Some(self.drafts.remove(index))
+    }
+
+    /// Keeps `draft`, discarded a moment ago, as it was, unless a newer one
+    /// has its key. Not [`Self::put`], which drops the oldest past
+    /// [`MAX_DRAFTS`]: if one has been kept since the Discard, that could be
+    /// another note's draft, or this very one just as the reader is told
+    /// it's back. The limit holds again from the next [`Self::prune`].
+    pub fn put_back(&mut self, draft: Draft) -> PutBack {
+        if self.drafts.iter().any(|d| d.key == draft.key) {
+            return PutBack::NewerKept;
+        }
+        self.drafts.push(draft);
+        self.drafts.sort_by(|a, b| a.at.total_cmp(&b.at));
+        PutBack::Back
+    }
+
+    /// The drafts the Library lists, newest first: those the editor would
+    /// offer (`Draft::continues`). `saved` finds a note by its id; one it
+    /// doesn't find has no draft to list, so with the notes not loaded only
+    /// new notes' drafts are.
+    pub fn listed<'a>(&self, saved: impl Fn(i64) -> Option<Saved<'a>>, now: f64) -> Vec<&Draft> {
+        let mut listed: Vec<&Draft> = self
+            .drafts
+            .iter()
+            .filter(|d| {
+                let of = match d.edits_note() {
+                    Some(id) => saved(id),
+                    None => (d.key == draft_key(None, d.passage)).then_some(Saved {
+                        passage: d.passage,
+                        text: "",
+                    }),
+                };
+                of.is_some_and(|of| d.continues(of, now))
+            })
+            .collect();
+        listed.sort_by(|a, b| b.at.total_cmp(&a.at));
+        listed
+    }
+
     /// Forgets the drafts of notes that aren't among `ids` (every note
     /// there is): a note deleted takes its draft with it. Whether any went.
     pub fn keep_notes(&mut self, ids: &[i64]) -> bool {
@@ -226,12 +307,13 @@ impl Drafts {
     /// [`DRAFT_DAYS`] (or in the future, see `within_days`) on the same
     /// verses, whose text is something other than what's saved.
     pub fn offer(&self, key: &str, passage: DraftPassage, saved: &str, now: f64) -> Option<&Draft> {
-        self.drafts.iter().find(|d| {
-            d.key == key
-                && d.passage == passage
-                && within_days(d.at, now)
-                && worth_keeping(&d.text, saved)
-        })
+        let saved = Saved {
+            passage,
+            text: saved,
+        };
+        self.drafts
+            .iter()
+            .find(|d| d.key == key && d.continues(saved, now))
     }
 }
 
@@ -574,6 +656,115 @@ mod tests {
             ]
         );
         assert!(Drafts::default().edits(NOW).is_empty());
+    }
+
+    fn listed_keys<'a>(drafts: &Drafts, saved: impl Fn(i64) -> Option<Saved<'a>>) -> Vec<&str> {
+        drafts
+            .listed(saved, NOW)
+            .iter()
+            .map(|d| d.key.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_library_lists_what_the_editor_would_offer_newest_first() {
+        let mut drafts = Drafts::default();
+        drafts.put(draft("new:43:3:16-18", "a new note", NOW - 2000.0));
+        drafts.put(draft("note:2", "Loved. ", NOW - 1000.0));
+        drafts.put(draft("note:3", "of a note on other verses", NOW));
+        drafts.put(draft("note:9", "of a note that's gone", NOW));
+        drafts.put(draft("note:4", "from a clock ahead", NOW + 60_000.0));
+        drafts
+            .drafts
+            .push(draft("note:5", "too old", NOW - 30.0 * DAY_MS - 1.0));
+        drafts
+            .drafts
+            .push(draft("note:1", "just in", NOW - 30.0 * DAY_MS));
+        let saved = |id: i64| {
+            let on = |passage, text| Some(Saved { passage, text });
+            match id {
+                1 | 2 | 4 | 5 => on(JOHN_3_16, "Loved."),
+                3 => on(
+                    DraftPassage {
+                        chapter: 4,
+                        ..JOHN_3_16
+                    },
+                    "Loved.",
+                ),
+                _ => None,
+            }
+        };
+        assert_eq!(
+            listed_keys(&drafts, saved),
+            ["note:4", "new:43:3:16-18", "note:1"]
+        );
+        // The same rule as the offer's, draft by draft.
+        for d in &drafts.drafts {
+            let of = match d.edits_note() {
+                Some(id) => saved(id),
+                None => Some(Saved {
+                    passage: d.passage,
+                    text: "",
+                }),
+            };
+            let offered =
+                of.is_some_and(|of| drafts.offer(&d.key, of.passage, of.text, NOW).is_some());
+            assert_eq!(
+                offered,
+                listed_keys(&drafts, saved).contains(&d.key.as_str()),
+                "{}",
+                d.key
+            );
+        }
+    }
+
+    #[test]
+    fn with_the_notes_not_loaded_only_new_notes_drafts_are_listed() {
+        let mut drafts = Drafts::default();
+        drafts.put(draft("note:1", "an edit", NOW));
+        drafts.put(draft("new:43:3:16-18", "a new note", NOW));
+        assert_eq!(listed_keys(&drafts, |_| None), ["new:43:3:16-18"]);
+        assert!(listed_keys(&Drafts::default(), |_| None).is_empty());
+    }
+
+    #[test]
+    fn a_discarded_draft_comes_back_as_it_was() {
+        let mut drafts = Drafts::default();
+        drafts.put(draft("note:1", "older", NOW - 2.0 * DAY_MS));
+        drafts.put(draft("new:43:3:16-18", "discarded", NOW - DAY_MS));
+        drafts.put(draft("note:2", "newer", NOW));
+        let before = drafts.clone();
+        let gone = drafts.take("new:43:3:16-18").expect("it was kept");
+        assert_eq!(drafts.take("new:43:3:16-18"), None);
+        assert_eq!(drafts.drafts.len(), 2);
+        assert_eq!(drafts.put_back(gone), PutBack::Back);
+        assert_eq!(drafts, before, "its verses, text, time and place");
+    }
+
+    #[test]
+    fn a_newer_draft_of_the_same_note_stays() {
+        let mut drafts = Drafts::default();
+        drafts.put(draft("note:1", "typed since", NOW));
+        let kept = drafts.clone();
+        let gone = draft("note:1", "discarded", NOW - 1000.0);
+        assert_eq!(drafts.put_back(gone), PutBack::NewerKept);
+        assert_eq!(drafts, kept);
+    }
+
+    /// The discarded one was the oldest of 20, and another was kept before
+    /// Undo: `put` would drop one of them, by its time or by the limit.
+    #[test]
+    fn putting_a_draft_back_drops_no_other() {
+        let mut drafts = Drafts::default();
+        let gone = draft("note:99", "discarded", NOW - 29.0 * DAY_MS);
+        for i in 0..MAX_DRAFTS {
+            drafts.put(draft(&format!("note:{i}"), "text", NOW));
+        }
+        assert_eq!(drafts.put_back(gone), PutBack::Back);
+        assert_eq!(drafts.drafts.len(), MAX_DRAFTS + 1);
+        assert_eq!(drafts.drafts[0].key, "note:99");
+        assert!(drafts.prune(NOW), "the limit holds from the next change");
+        assert_eq!(drafts.drafts.len(), MAX_DRAFTS);
     }
 
     /// The editor's words when a draft can't be kept, and Copy text's.
