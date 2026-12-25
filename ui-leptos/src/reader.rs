@@ -24,8 +24,8 @@
 //! overwrites a newer one: each load has its token, each step back or
 //! forward its own, and a position is saved only for a chapter put on
 //! screen, in the order they were shown. What outlives a load has its own
-//! generation (`intent`): a note's Edit waiting for its jump opens the note
-//! only if nothing newer has happened (another navigation, or any note
+//! generation (`intent`): a note's Edit, or a draft's Continue, waiting for
+//! its jump opens the note only if nothing newer has happened (another navigation, or any note
 //! editor opening), and Compare's own fetch, when it's switched on or its
 //! translations change, shows (or says it failed) only while it's still the
 //! comparison of the chapter on screen asked for.
@@ -49,7 +49,7 @@ use web_sys::{Element, HtmlElement, HtmlOptionElement, HtmlSelectElement, MouseE
 use crate::aa;
 use crate::aa_text::Beside;
 use crate::bridge;
-use crate::card;
+use crate::card::{self, Writing};
 use crate::dom::{self, by_id, closest, data_number};
 use crate::dto::{Compare, CompareArgs, Home, Position, Reading, ReadingArgs, Verse};
 use crate::intent::Generation;
@@ -97,8 +97,8 @@ struct State {
     /// the new one, as the same load, so the jump or step it's for still
     /// lands, and is recorded (C2-02).
     asked: Option<(i64, i64)>,
-    /// A note's Edit waiting for its jump ([`open`]): claimed by the Edit,
-    /// cancelled by any newer navigation ([`load_sent`]) and by any note
+    /// A note's Edit, or a draft's Continue, waiting for its jump
+    /// ([`open`]): claimed by it, cancelled by any newer navigation ([`load_sent`]) and by any note
     /// editor opening ([`note_editor_opening`]), so a late jump never opens
     /// a note over something newer.
     edit: Generation,
@@ -1156,14 +1156,14 @@ pub fn turn_to(pane: PaneId, book_id: i64, chapter: i64) {
 }
 
 /// A Library row or a search result opens its passage (the Library or the
-/// search box already closed), as a jump, its verses selected; with a
-/// `note` (a note's Edit, as `list_all_notes` gave it), the selection card
-/// then opens the note editor on it (`card::edit_note`), once the jump has
+/// search box already closed), as a jump, its verses selected; with
+/// `writing` (a note's Edit, or a draft's Continue), the selection card
+/// then opens the note editor on it (`card::write_note`), once the jump has
 /// put the passage on screen, and only if nothing newer has happened on
 /// the way: a jump that failed or was overtaken, another navigation, or
-/// any note editor opening meanwhile (even one closed again) lets the Edit
-/// go, so it never opens over what the reader is doing now.
-pub fn open(pane: PaneId, passage: &OpenPassage, note: JsValue) {
+/// any note editor opening meanwhile (even one closed again) lets it go,
+/// so it never opens over what the reader is doing now.
+pub fn open(pane: PaneId, passage: &OpenPassage, writing: Option<Writing>) {
     let load = jump_to(
         pane,
         passage.book_id,
@@ -1172,17 +1172,17 @@ pub fn open(pane: PaneId, passage: &OpenPassage, note: JsValue) {
         passage.verse_end,
         false,
     );
-    if note.is_null() || note.is_undefined() {
+    let Some(writing) = writing else {
         spawn(load);
         return;
-    }
+    };
     // After the jump's own load has begun (which cancels any Edit before
     // this one).
     let edit = with(pane, |s| s.edit.claim());
     spawn_local(async move {
         let loaded = load.await;
         if loaded && with(pane, |s| s.edit.holds(edit) && s.reading.is_some()) {
-            card::edit_note(pane, &note);
+            card::write_note(pane, writing);
         }
     });
 }

@@ -886,7 +886,7 @@ impl Search {
             });
             return;
         }
-        crate::reader::open(crate::pane::active(), &passage, JsValue::NULL);
+        crate::reader::open(crate::pane::active(), &passage, None);
     }
 
     /// Runs an option: goes to its passage (`beside`: in the second pane),

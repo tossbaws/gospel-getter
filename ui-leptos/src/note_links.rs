@@ -118,7 +118,7 @@ fn go_to(link: &Element, beside: bool) {
                 verse_start: Some(start),
                 verse_end: Some(end),
             },
-            wasm_bindgen::JsValue::NULL,
+            None,
         ),
         _ => crate::reader::jump(crate::pane::active(), book_id, chapter, true),
     }

@@ -11,8 +11,11 @@
 //! left in the open editor, kept as a draft once typing pauses; the app is
 //! quit (the WebDriver session ended) and started again, and + Add note on
 //! that verse offers the draft, its text box empty until Restore puts it
-//! in; Cancel, Discard then forgets it (screenshots of the offer in Chi
-//! Rho and Vellum).
+//! in. Kept for later, it's listed in the Library's Notes tab: Discard
+//! there leaves no section and Undo in the toast brings it back; Continue
+//! opens the editor with its text already in the text box; Cancel, Discard
+//! then forgets it, and the tab has no section (screenshots of the offer
+//! and of the section, each in Chi Rho and Vellum).
 //!
 //! Check 66: a note's Markdown (bold, italics, a list, code, a web
 //! address) and the references typed in it (Rom 5:8, Ps 23), on notes of
@@ -264,16 +267,28 @@ pub(super) const MARKDOWN_SHOTS: [&str; 6] = [
 /// after the app is quit and started again.
 const DRAFT_TEXT: &str = "gui-check draft: typed, then the app was quit";
 
-/// Check 65's screenshots, in Chi Rho and Vellum.
+/// Check 65's screenshots, in Chi Rho and Vellum: the editor's offer, and
+/// the Library's list.
 const DRAFT_SHOTS: [&str; 2] = [
     "65-note-draft-offer-chi-rho.png",
     "65-note-draft-offer-vellum.png",
 ];
+const DRAFT_LIST_SHOTS: [&str; 2] = [
+    "65-note-draft-library-chi-rho.png",
+    "65-note-draft-library-vellum.png",
+];
+
+/// The drafts the Library's Notes tab lists: each one's line and text, or
+/// `null` with no section.
+const DRAFT_ROWS_JS: &str = "const section = document.querySelector('#library-notes .drafts');
+    if (!section || !visible(section)) return null;
+    return [...section.querySelectorAll('.draft-item')].map((row) =>
+        [row.querySelector('.draft-meta').textContent, row.querySelector('.note-preview').textContent]);";
 
 /// Shows the page in the theme `arguments[0]` for a screenshot, as the
 /// pre-paint script would (Chi Rho, the default, has no attribute), without
 /// saving it; returns the theme it had, to be put back the same way. The
-/// note editor is open, so Aa can't be.
+/// note editor or the Library is open, so Aa can't be.
 const SHOW_THEME_JS: &str = "const had = document.documentElement.dataset.theme || 'chi-rho';
     if (arguments[0] === 'chi-rho') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = arguments[0];
@@ -375,8 +390,8 @@ impl Run<'_> {
     }
 
     /// Check 65, in the app started again: + Add note on the same verse
-    /// offers the draft (the text box empty till Restore), Restore puts it
-    /// in, and Cancel, Discard forgets it.
+    /// offers the draft (the text box empty till Restore) and Restore puts
+    /// it in; kept for later, the Library lists it ([`Run::draft_listed`]).
     pub(super) async fn draft_offered(&mut self, left: &DraftLeft) -> Result<String> {
         let ui = &self.ui;
         ui.wait_within(
@@ -427,34 +442,112 @@ impl Run<'_> {
                 });
             }
         };
-        let had = self
-            .ui
-            .js(SHOW_THEME_JS, vec![serde_json::json!("chi-rho")])
+        self.draft_shots("the note editor offering a draft", DRAFT_SHOTS)
             .await?;
-        self.shot(
-            "screenshot: the note editor offering a draft, Chi Rho",
-            DRAFT_SHOTS[0],
-        )
-        .await;
-        self.ui
-            .js(SHOW_THEME_JS, vec![serde_json::json!("vellum")])
-            .await?;
-        self.shot(
-            "screenshot: the note editor offering a draft, Vellum",
-            DRAFT_SHOTS[1],
-        )
-        .await;
-        self.ui.js(SHOW_THEME_JS, vec![had]).await?;
         let ui = &self.ui;
         ui.click("click Restore", "#note-draft-restore").await?;
-        let restored = ui
+        let restored = self.draft_in_the_text_box().await?;
+        let ui = &self.ui;
+        ui.click("click Cancel", "#note-cancel").await?;
+        ui.click("click Keep for later", "#note-keep-later").await?;
+        let listed = self.draft_listed().await?;
+        Ok(format!(
+            "typed in a new note on {}:{DRAFT_VERSE}, the app quit with the editor open and started again: \
+             + Add note there said \"{}\" with the text box empty; Restore put \"{restored}\" in it; {listed}",
+            left.heading,
+            offer["said"].as_str().unwrap_or_default(),
+        ))
+    }
+
+    /// The draft `DRAFT_TEXT`, in the open editor's text box with focus
+    /// there and nothing offered.
+    async fn draft_in_the_text_box(&self) -> Result<String> {
+        let restored = self
+            .ui
             .wait_with(
                 "the draft to be in the text box",
-                "const input = document.getElementById('note-input');
-                 return [input.value === arguments[0] && document.activeElement === input, input.value];",
+                &format!(
+                    "{VISIBLE_JS} const input = document.getElementById('note-input');
+                     return [visible(input) && input.value === arguments[0] && document.activeElement === input
+                         && document.getElementById('note-draft').hidden, input.value];"
+                ),
                 vec![serde_json::json!(DRAFT_TEXT)],
             )
             .await?;
+        Ok(restored.as_str().unwrap_or_default().to_owned())
+    }
+
+    /// `shots` of the page as it is, in Chi Rho and Vellum.
+    async fn draft_shots(&mut self, what: &str, shots: [&'static str; 2]) -> Result<()> {
+        let mut had = Value::Null;
+        for ((theme, name), shot) in [("chi-rho", "Chi Rho"), ("vellum", "Vellum")]
+            .into_iter()
+            .zip(shots)
+        {
+            let before = self
+                .ui
+                .js(SHOW_THEME_JS, vec![serde_json::json!(theme)])
+                .await?;
+            if had.is_null() {
+                had = before;
+            }
+            self.shot(&format!("screenshot: {what}, {name}"), shot)
+                .await;
+        }
+        self.ui.js(SHOW_THEME_JS, vec![had]).await?;
+        Ok(())
+    }
+
+    /// The Library's Notes tab, where there may be no saved notes
+    /// (`open_library_notes` waits for some, its search on).
+    async fn open_library_drafts(&self) -> Result<()> {
+        let ui = &self.ui;
+        ui.click("open the Library", "#library-toggle").await?;
+        ui.settled("the Library to finish sliding in").await?;
+        ui.click("the Library's Notes tab", "#library-tab-notes")
+            .await
+    }
+
+    /// Waits for the Library's Notes tab to list `DRAFT_TEXT`, or (not
+    /// `there`) to have no drafts section.
+    async fn draft_rows(&self, there: bool) -> Result<Value> {
+        self.ui
+            .wait_with(
+                if there {
+                    "the Library's Notes tab to list the draft"
+                } else {
+                    "the Library's Notes tab to have no drafts section"
+                },
+                &format!(
+                    "{VISIBLE_JS}
+                     const rows = (() => {{ {DRAFT_ROWS_JS} }})();
+                     const listed = !!rows && rows.length === 1 && rows[0][1] === arguments[0];
+                     return [visible(document.getElementById('library-notes'))
+                         && (arguments[1] ? listed : rows === null), rows];"
+                ),
+                vec![serde_json::json!(DRAFT_TEXT), serde_json::json!(there)],
+            )
+            .await
+    }
+
+    /// Check 65, the draft kept for later: the Library's Notes tab lists
+    /// it, Discard and its Undo take it away and bring it back, Continue
+    /// opens the editor with it, and Cancel, Discard forgets it.
+    async fn draft_listed(&mut self) -> Result<String> {
+        self.open_library_drafts().await?;
+        let rows = self.draft_rows(true).await?;
+        self.draft_shots("the Library listing a draft", DRAFT_LIST_SHOTS)
+            .await?;
+        let ui = &self.ui;
+        ui.click("click the draft's Discard", "#draft-list .draft-discard")
+            .await?;
+        self.draft_rows(false).await?;
+        ui.click("click Undo in the toast", "#data-status .toast-action")
+            .await?;
+        self.draft_rows(true).await?;
+        ui.click("click the draft's Continue", "#draft-list .draft-continue")
+            .await?;
+        self.draft_in_the_text_box().await?;
         // Put back: Cancel, Discard, and the draft is gone.
         ui.click("click Cancel", "#note-cancel").await?;
         ui.click("click Discard", "#note-discard-yes").await?;
@@ -466,12 +559,13 @@ impl Run<'_> {
             ),
         )
         .await?;
+        self.open_library_drafts().await?;
+        self.draft_rows(false).await?;
+        self.plain_reading().await?;
         Ok(format!(
-            "typed in a new note on {}:{DRAFT_VERSE}, the app quit with the editor open and started again: \
-             + Add note there said \"{}\" with the text box empty; Restore put \"{}\" in it; Cancel, Discard forgot it",
-            left.heading,
-            offer["said"].as_str().unwrap_or_default(),
-            restored.as_str().unwrap_or_default()
+            "kept for later, the Library listed it (\"{}\"); Discard left no section and Undo brought it back; \
+             Continue put it in the editor; Cancel, Discard forgot it",
+            rows[0][0].as_str().unwrap_or_default()
         ))
     }
 }
