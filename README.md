@@ -95,8 +95,9 @@ where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
   links), and a reference you type, like "Rom 5:8", becomes a link that
   goes there. If the app quits, or you close a note with **Keep for
   later**, what you typed is kept as a draft to restore, on this computer
-  only: backups don't include drafts. If it can't be kept, the note stays
-  open and says so. Deleting a note offers **Undo**, and
+  only: backups don't include drafts. The Library's Notes tab lists your
+  drafts above your notes, to continue or discard. If a draft can't be
+  kept, the note stays open and says so. Deleting a note offers **Undo**, and
   **Copy as Markdown** copies one with its verses quoted. **My notes**,
   under **Export data…** in the ☰ menu (or **Export notes…** in the
   command palette), saves them as a Markdown file, or
