@@ -25,7 +25,10 @@
 //! and Delete forget it. Opened again on that note (or a new note on those
 //! verses) with a draft unlike what's saved, the editor says so, with
 //! Restore and Discard; it never puts the draft in the text box by itself,
-//! and never saves it without Save.
+//! and never saves it without Save. The Library lists the drafts (its
+//! Notes tab, `library`), and Continue there is the reader asking for the
+//! text: the editor opens as ever, then restores it
+//! ([`NoteRequest::restore`]).
 //!
 //! A draft that can't be kept (local storage full, or refusing) is never
 //! let go of quietly: the editor stays open with the text (Keep for later
@@ -68,7 +71,7 @@ use crate::dom::{self, focus, storage};
 use crate::dto::{AddNoteArgs, DeleteNoteArgs, KeepFindingArgs, UpdateNoteArgs};
 use crate::ipc;
 use crate::note_text::{
-    self, DRAFTS_KEY, Draft, DraftPassage, Drafts, Passage, UNREADABLE_DRAFTS_KEY,
+    self, DRAFTS_KEY, Draft, DraftPassage, Drafts, Passage, PutBack, UNREADABLE_DRAFTS_KEY,
 };
 
 /// What the editor needs from the card to open.
@@ -94,6 +97,9 @@ pub struct NoteRequest {
     pub others: Vec<OtherNote>,
     /// "Keep as mine": the finding the note is made from.
     pub keep: Option<KeepRef>,
+    /// The Library's Continue: the draft the editor would offer goes
+    /// straight in the text box, as after Restore.
+    pub restore: bool,
 }
 
 /// The AI finding "Keep as mine" makes a note of: its id and `created_at`
@@ -163,7 +169,8 @@ pub fn show_others(passage: &Passage, others: Vec<OtherNote>) {
 
 // ---- The drafts, as local storage keeps them.
 
-fn now() -> f64 {
+/// The time, as drafts keep it (`Draft::at`).
+pub fn now() -> f64 {
     js_sys::Date::now()
 }
 
@@ -189,9 +196,10 @@ fn read_stored() -> Result<Stored, JsValue> {
     Ok(drafts.map_or(Stored::Unreadable(text), Stored::Drafts))
 }
 
-/// Every draft kept, for offering one: none if local storage holds none,
-/// can't be read, or what it holds can't be read as drafts.
-fn read_drafts() -> Drafts {
+/// Every draft kept, for offering one or listing them: none if local
+/// storage holds none, can't be read, or what it holds can't be read as
+/// drafts. Reading writes nothing.
+pub fn read_drafts() -> Drafts {
     match read_stored() {
         Ok(Stored::Drafts(drafts)) => drafts,
         _ => Drafts::default(),
@@ -250,6 +258,36 @@ fn change_drafts_or_log(change: impl FnOnce(&mut Drafts) -> bool) {
 /// now: what replacing every note would lose (the import dialog says so).
 pub fn edit_drafts() -> Vec<Draft> {
     read_drafts().edits(now()).into_iter().cloned().collect()
+}
+
+/// The Library's Discard: forgets the draft `key`, and gives it back for
+/// its Undo ([`put_back_draft`]); `None` if there's none any more. An error
+/// is a write refused: the draft is still kept, as it was.
+pub fn take_draft(key: &str) -> Result<Option<Draft>, JsValue> {
+    let mut taken = None;
+    change_drafts(|drafts| {
+        taken = drafts.take(key);
+        taken.is_some()
+    })?;
+    Ok(taken)
+}
+
+/// The Library's Undo: keeps `draft` again as it was, unless a newer one
+/// has taken its place (`Drafts::put_back`). An error is a write refused:
+/// what's kept is as it was.
+pub fn put_back_draft(draft: Draft) -> Result<PutBack, JsValue> {
+    let mut done = PutBack::NewerKept;
+    change_drafts(|drafts| {
+        done = drafts.put_back(draft);
+        done == PutBack::Back
+    })?;
+    Ok(done)
+}
+
+/// "John 3:16", or "John 3:16–18": a draft's passage, as the card names it.
+pub fn draft_reference(passage: DraftPassage) -> String {
+    let book = crate::page::book_name(passage.book).unwrap_or_else(|| "?".to_string());
+    crate::card_text::reference(&book, passage.chapter, passage.start, passage.end)
 }
 
 /// Forgets the drafts of notes not among `ids`, every note there is: the
@@ -639,6 +677,7 @@ impl Editor {
         };
         let keeping = request.keep.is_some();
         let editing = request.mode == "edit";
+        let restore = request.restore;
         let draft_passage = DraftPassage {
             book: request.passage.book_id,
             chapter: request.passage.chapter,
@@ -711,6 +750,9 @@ impl Editor {
                     body.set_scroll_top(body.scroll_top() + (below + 8.0) as i32);
                 }
             }
+        }
+        if restore {
+            self.restore_draft();
         }
     }
 

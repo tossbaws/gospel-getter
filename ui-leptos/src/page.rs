@@ -124,10 +124,17 @@ pub fn focused() -> Option<HtmlElement> {
 // window, and fade after a while (errors stay longer). It sits above the
 // update banner when that's showing.
 
+/// How long an error stays in the toast, in milliseconds.
+const ERROR_TOAST_MS: i32 = 12000;
+
 /// Says `message` in the toast (none: hides it); an error is red and stays
 /// longer.
 pub fn set_data_status(message: &str, is_error: bool) {
-    show_data_status(message, is_error, if is_error { 12000 } else { 6000 });
+    show_data_status(
+        message,
+        is_error,
+        if is_error { ERROR_TOAST_MS } else { 6000 },
+    );
 }
 
 /// Says `message` in the toast with a button after it, `label` (a deleted
@@ -140,7 +147,16 @@ pub fn set_data_status_with_action(
     label: &str,
     duration: i32,
 ) -> Option<HtmlElement> {
-    let status = show_data_status(message, false, duration)?;
+    add_action(&show_data_status(message, false, duration)?, label)
+}
+
+/// [`set_data_status_with_action`] for an error, red and up for as long as
+/// any: something that failed and can be tried again.
+pub fn set_data_error_with_action(message: &str, label: &str) -> Option<HtmlElement> {
+    add_action(&show_data_status(message, true, ERROR_TOAST_MS)?, label)
+}
+
+fn add_action(status: &HtmlElement, label: &str) -> Option<HtmlElement> {
     let button = bridge::document()?
         .create_element("button")
         .ok()?

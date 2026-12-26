@@ -58,7 +58,7 @@ The dialogs:
 - `import_preview`: Import data…: the file's preview, then confirm or cancel.
 - `import_text`: the import's sentences and its add-or-replace choice.
 - `note_editor`: the note editor.
-- `note_text`: a note's length rule, whose other notes the editor lists, and its drafts.
+- `note_text`: a note's length rule, whose other notes the editor lists, and its drafts: which are kept, offered and listed.
 - `shortcuts`: the keyboard shortcuts sheet.
 - `welcome`: the welcome.
 - `install`: the welcome's fresh-install rule.
@@ -77,8 +77,8 @@ The header, the Library and search:
 - `nav_text`: their words and rules, and the Recent places list as it's kept.
 - `picker`: the book and chapter picker's books and chapters, the marks for the chapter being read, Random chapter, and its clicks and keys.
 - `picker_text`: the compact grid, Random chapter's pick, the keyboard's moves and how far the picker scrolls.
-- `library`: the Library's tabs and lists: Bookmarks, Highlights with its color filter, and Notes, each loaded from the backend here, once per reload.
-- `library_text`: the lists' rows, color names, filter, notes search and focus arithmetic.
+- `library`: the Library's tabs and lists: Bookmarks, Highlights with its color filter, and Notes, each loaded from the backend here, once per reload; and, above the notes, the drafts on this computer, to continue or discard.
+- `library_text`: the lists' rows, color names, filter, notes search, drafts' words and focus arithmetic.
 - `search`: search, Go to and the command palette, in one box.
 - `search_text`: the search's sentences, active option and marked words.
 - `palette`: the palette's commands, their reasons and its word matching.

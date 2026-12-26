@@ -22,8 +22,8 @@
 //!
 //! The reader (`reader`) tells this what it shows: a chapter loading
 //! ([`loading`]) and shown ([`shown`]), a passage to select
-//! ([`select_passage`]) and a Library note to edit ([`edit_note`]). The
-//! click and keyboard dispatchers (`clicks`, `keyboard`) and the palette's
+//! ([`select_passage`]), and a Library note to edit or draft to continue
+//! ([`write_note`]). The click and keyboard dispatchers (`clicks`, `keyboard`) and the palette's
 //! page commands (`page`) ask this for what they need ([`ask`]): select,
 //! extend or clear the selection, copy, bookmark, highlight and the notes'
 //! controls; they, boot (`boot`) and an import (`page`) read what the
@@ -67,7 +67,7 @@ use crate::ipc;
 use crate::library_text::List;
 use crate::margin;
 use crate::note_editor::{self, KeepRef, NoteRef, NoteRequest, OtherNote};
-use crate::note_text::Passage;
+use crate::note_text::{Draft, DraftPassage, Passage};
 use crate::palette::PaletteState;
 use crate::pane::{self, PaneId, PerPane};
 
@@ -1663,13 +1663,18 @@ fn others() -> Vec<OtherNote> {
     with(|s| {
         s.selection_notes
             .iter()
-            .map(|n| OtherNote {
-                reference: n.note.reference.clone(),
-                date: n.note.created_at_display.clone(),
-                body: n.note.body.clone(),
-            })
+            .map(|n| other_note(&n.note))
             .collect()
     })
+}
+
+/// A note, as the note editor lists it among the others.
+fn other_note(note: &SelectionNote) -> OtherNote {
+    OtherNote {
+        reference: note.reference.clone(),
+        date: note.created_at_display.clone(),
+        body: note.body.clone(),
+    }
 }
 
 /// The selection's Notes section, under its actions: shown only when notes
@@ -1797,10 +1802,29 @@ fn open_note_panel(
     quoted: Quoted<'_>,
     opener: Option<HtmlElement>,
 ) {
-    open_note_editor(mode, note, passage, reference, quoted, opener, None);
+    open_note_editor(
+        mode,
+        note,
+        passage,
+        reference,
+        quoted,
+        opener,
+        Source::Reader,
+    );
 }
 
-/// [`open_note_panel`], or, with `keep`, "Keep as mine" on that finding.
+/// Where the editor's text comes from, besides the note edited.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    /// The reader, who'll type it.
+    Reader,
+    /// An AI finding: "Keep as mine".
+    Finding(&'a Finding),
+    /// The draft kept of it: the Library's Continue.
+    Draft,
+}
+
+/// [`open_note_panel`], with where its text comes `from`.
 fn open_note_editor(
     mode: &str,
     note: Option<JsValue>,
@@ -1808,7 +1832,7 @@ fn open_note_editor(
     reference: String,
     Quoted { pane, code }: Quoted<'_>,
     opener: Option<HtmlElement>,
-    keep: Option<&Finding>,
+    from: Source<'_>,
 ) {
     let (book_id, chapter, start, end) = passage;
     let Some(verses) = with(|s| {
@@ -1860,16 +1884,21 @@ fn open_note_editor(
         reference,
         code: code.to_owned(),
         passage_html,
-        others: match keep {
-            Some(finding) => chapter_others(finding),
-            None if mode == "add" => others(),
-            None => Vec::new(),
+        others: match from {
+            Source::Finding(finding) => chapter_others(finding),
+            Source::Reader if mode == "add" => others(),
+            // A draft's are asked for once it's open ([`continue_draft`]).
+            Source::Reader | Source::Draft => Vec::new(),
         },
-        keep: keep.map(|f| KeepRef {
-            id: f.id,
-            created_at: f.created_at.clone(),
-            text: f.text.clone(),
-        }),
+        keep: match from {
+            Source::Finding(f) => Some(KeepRef {
+                id: f.id,
+                created_at: f.created_at.clone(),
+                text: f.text.clone(),
+            }),
+            Source::Reader | Source::Draft => None,
+        },
+        restore: matches!(from, Source::Draft),
     };
     if !note_editor::open(request, note.unwrap_or(JsValue::NULL), opener) {
         crate::page::set_data_status(text::EDITOR_UNAVAILABLE, true);
@@ -1890,13 +1919,13 @@ fn note_passage(note: &JsValue) -> Option<((i64, i64, i64, i64), String)> {
     ))
 }
 
-fn edit(pane: PaneId, note: JsValue, code: &str, opener: Option<HtmlElement>) {
+fn edit(pane: PaneId, note: JsValue, code: &str, opener: Option<HtmlElement>, from: Source<'_>) {
     let Some((passage, reference)) = note_passage(&note) else {
         ipc::log_error("The note to edit can't be read", &note);
         return;
     };
     let quoted = Quoted { pane, code };
-    open_note_panel("edit", Some(note), passage, reference, quoted, opener);
+    open_note_editor("edit", Some(note), passage, reference, quoted, opener, from);
 }
 
 /// + Add note, or N: a note on the selected verses.
@@ -1957,7 +1986,7 @@ pub fn keep_finding(finding: &Finding, opener: Option<HtmlElement>) {
         finding.reference.clone(),
         quoted,
         opener,
-        Some(finding),
+        Source::Finding(finding),
     );
 }
 
@@ -1975,23 +2004,28 @@ fn chapter_others(finding: &Finding) -> Vec<OtherNote> {
                     && n.verse_start <= finding.verse_end
                     && n.verse_end >= finding.verse_start
             })
-            .map(|n| OtherNote {
-                reference: n.reference.clone(),
-                date: n.created_at_display.clone(),
-                body: n.body.clone(),
-            })
+            .map(other_note)
             .collect()
     })
 }
 
-/// A Library note's Edit has opened its passage in `pane` (the reader
-/// jumped there, the passage selected, so its Notes section shows): the
-/// note opens, quoting that pane's chapter even if the reader has switched
-/// panes since (D-06).
-pub fn edit_note(pane: PaneId, note: &JsValue) {
-    if note.is_null() || note.is_undefined() {
-        return;
-    }
+/// What a Library row asks the note editor to open on, once its passage is
+/// on screen (`reader::open`).
+#[derive(Debug, Clone)]
+pub enum Writing {
+    /// A saved note (its Edit), as `list_all_notes` gave it.
+    Edit(JsValue),
+    /// A draft (its Continue): of `note`, as `list_all_notes` gave it, or
+    /// of a new note.
+    Continue { draft: Draft, note: Option<JsValue> },
+}
+
+/// A Library note's Edit, or a draft's Continue, has opened its passage in
+/// `pane` (the reader jumped there, the passage selected where the
+/// translation numbers it, so its Notes section shows): the note opens,
+/// quoting that pane's chapter even if the reader has switched panes since
+/// (D-06).
+pub fn write_note(pane: PaneId, writing: Writing) {
     let code = with(|s| {
         let chapter = s.panes[pane].chapter.as_ref()?;
         // The selection is the active pane's.
@@ -2005,9 +2039,66 @@ pub fn edit_note(pane: PaneId, note: &JsValue) {
                 ),
         )
     });
-    if let Some(code) = code {
-        edit(pane, note.clone(), &code, None);
+    let Some(code) = code else {
+        return;
+    };
+    match writing {
+        Writing::Edit(note) => edit(pane, note, &code, None, Source::Reader),
+        // Discarded on the way (the Library opened again): nothing to go
+        // on with.
+        Writing::Continue { draft, .. } if !note_editor::read_drafts().drafts.contains(&draft) => {}
+        Writing::Continue {
+            note: Some(note), ..
+        } => edit(pane, note, &code, None, Source::Draft),
+        Writing::Continue { draft, note: None } => {
+            continue_draft(Quoted { pane, code: &code }, draft.passage);
+        }
     }
+}
+
+/// A new note's draft opened again, on the draft's own verses, never the
+/// selection's: the translation being read may not number them all, and
+/// then nothing's selected. The other notes on them are asked for the same
+/// way, and listed once they're in.
+fn continue_draft(quoted: Quoted<'_>, passage: DraftPassage) {
+    let DraftPassage {
+        book,
+        chapter,
+        start,
+        end,
+    } = passage;
+    open_note_editor(
+        "add",
+        None,
+        (book, chapter, start, end),
+        note_editor::draft_reference(passage),
+        quoted,
+        None,
+        Source::Draft,
+    );
+    let sent = send(
+        "list_notes",
+        &PassageArgs {
+            book_id: book,
+            chapter,
+            verse_start: start,
+            verse_end: end,
+        },
+    );
+    spawn_local(async move {
+        match answer(sent).await.and_then(read::<Vec<SelectionNote>>) {
+            Ok(notes) => note_editor::show_others(
+                &Passage {
+                    book_id: book,
+                    chapter,
+                    start,
+                    end,
+                },
+                notes.iter().map(other_note).collect(),
+            ),
+            Err(e) => ipc::log_error("Failed to load the notes on a draft\u{2019}s verses", &e),
+        }
+    });
 }
 
 /// What the note editor did.
@@ -2677,7 +2768,7 @@ pub fn ask(ask: Ask) -> bool {
                 Some((note.raw.clone(), selection.translation_code.clone()))
             });
             if let Some((note, code)) = found {
-                edit(pane::active(), note, &code, opener);
+                edit(pane::active(), note, &code, opener, Source::Reader);
             }
             true
         }

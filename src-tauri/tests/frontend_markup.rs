@@ -1559,6 +1559,8 @@ const UI_SCALED_AT_MEDIUM: &[(&str, &str, &str)] = &[
     (".margin-finding-head", "font-size", "0.72rem"),
     (".finding-inline", "font-size", "0.8rem"),
     (".library-section-title", "font-size", "0.78rem"),
+    (".drafts-kept", "font-size", "0.75rem"),
+    (".draft-meta", "font-size", "0.75rem"),
     (".finding-group-meta", "font-size", "0.78rem"),
     (".finding-open", "font-size", "0.8rem"),
     (".margin-note-more", "font-size", "0.75rem"),
@@ -2728,7 +2730,13 @@ fn notes_use_tested_theme_colors() {
     let input = screen_rule(&rules, ".note-input");
     assert!(input.body.contains("background: var(--option-bg)"));
     assert!(input.body.contains("color: var(--text)"));
-    for selector in [".note-text-shown", ".note-label", ".note-preview"] {
+    for selector in [
+        ".note-text-shown",
+        ".note-label",
+        ".note-preview",
+        ".drafts-kept",
+        ".draft-meta",
+    ] {
         assert!(
             screen_rule(&rules, selector)
                 .body

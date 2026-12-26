@@ -1115,8 +1115,9 @@ body {
     overflow: visible;
 }
 
-/* The Notes tab's two parts, when there are AI findings: "My
-   notes", then "Found by AI agents", grouped by request. */
+/* The Notes tab's parts, when there's more than the notes: "Drafts
+   on this computer", "My notes", then "Found by AI agents",
+   grouped by request. */
 .library-section-title {
     font-size: max(11px, calc(0.78rem * var(--ui-scale)));
     font-weight: 600;
@@ -1124,8 +1125,35 @@ body {
     margin: 0.9rem 0 0.35rem;
 }
 
-.my-notes-title {
+.my-notes-title,
+.drafts-title {
     margin-top: 0.4rem;
+}
+
+/* The drafts above the notes: a saved note's row, with what the
+   draft is and when it was kept under its reference. */
+.drafts {
+    margin-bottom: 1.1rem;
+}
+
+.drafts-kept {
+    font-size: max(11px, calc(0.75rem * var(--ui-scale)));
+    color: var(--text-dim);
+    margin-bottom: 0.2rem;
+}
+
+.draft-item .bookmark-ref {
+    margin: 0.4rem 0.2rem 0;
+}
+
+.draft-meta {
+    font-size: max(11px, calc(0.75rem * var(--ui-scale)));
+    color: var(--text-dim);
+    margin: 0 0.2rem 0.1rem;
+}
+
+.drafts-show-all {
+    margin: 0.5rem 0.2rem 0;
 }
 
 .finding-group-list,
@@ -2688,7 +2716,8 @@ body {
     cursor: pointer;
 }
 
-.bookmark-item:has(.bookmark-open):hover {
+.bookmark-item:has(.bookmark-open):hover,
+.draft-item:hover {
     background: rgba(var(--accent-rgb), 0.12);
 }
 
@@ -2791,6 +2820,8 @@ body {
 
 .library-beside,
 .search-beside,
+.draft-continue,
+.draft-discard,
 .note-list-edit,
 .note-list-copy {
     flex: 0 0 auto;
@@ -2806,6 +2837,8 @@ body {
 
 .library-beside:hover,
 .search-beside:hover,
+.draft-continue:hover,
+.draft-discard:hover,
 .note-list-edit:hover,
 .note-list-copy:hover {
     color: var(--accent);
@@ -4678,6 +4711,8 @@ body {
 .note-link:focus-visible,
 .verse-note-btn:focus-visible,
 .library-beside:focus-visible,
+.draft-continue:focus-visible,
+.draft-discard:focus-visible,
 .note-list-edit:focus-visible,
 .note-list-copy:focus-visible {
     outline: 2px solid var(--accent);

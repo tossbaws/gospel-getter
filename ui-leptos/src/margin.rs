@@ -641,7 +641,7 @@ fn open_card(pane: PaneId, note_id: i64) {
         .collect();
     match text::selection(anchor, note.verse_start, note.verse_end, &numbered) {
         Some((start, end)) => card::select_for_note(&code, start, end),
-        None => card::edit_note(pane, &raw),
+        None => card::write_note(pane, card::Writing::Edit(raw)),
     }
 }
 

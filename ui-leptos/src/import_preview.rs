@@ -51,6 +51,7 @@ use crate::dom;
 use crate::dto::{ApplyImportArgs, ApplyOutcome, CancelImportArgs, ImportChoice, ImportPreview};
 use crate::import_text;
 use crate::ipc;
+use crate::note_editor::draft_reference;
 use crate::note_text::{Draft, DraftPassage};
 use crate::page;
 
@@ -364,7 +365,7 @@ impl Import {
         if let Some(first) = edits.first() {
             let mut references: Vec<String> = Vec::new();
             for draft in edits {
-                let reference = reference_of(draft.passage);
+                let reference = draft_reference(draft.passage);
                 if !references.contains(&reference) {
                     references.push(reference);
                 }
@@ -372,7 +373,7 @@ impl Import {
             self.drafts_text
                 .set(import_text::drafts_warning(edits.len(), &references));
             self.drafts_go_label
-                .set(import_text::drafts_go_to(&reference_of(first.passage)));
+                .set(import_text::drafts_go_to(&draft_reference(first.passage)));
             self.drafts_tick_label
                 .set(import_text::drafts_tick(edits.len()).to_string());
         }
@@ -405,7 +406,7 @@ impl Import {
                 verse_start: Some(passage.start),
                 verse_end: Some(passage.end),
             },
-            JsValue::NULL,
+            None,
         );
     }
 
@@ -831,10 +832,4 @@ pub fn ImportDialog() -> impl IntoView {
             </div>
         </div>
     }
-}
-
-/// "John 3:16", or "John 3:16–18": a draft's passage, as the card names it.
-fn reference_of(passage: DraftPassage) -> String {
-    let book = crate::page::book_name(passage.book).unwrap_or_else(|| "?".to_string());
-    crate::card_text::reference(&book, passage.chapter, passage.start, passage.end)
 }

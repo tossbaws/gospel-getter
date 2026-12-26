@@ -2,8 +2,9 @@
 //! tested natively (`cargo test`): the highlighter colors and their names,
 //! the lists' empty and error rows, a preview the translation doesn't
 //! number, which highlights the color filter shows, which notes the Notes
-//! tab's search shows and what it marks in them, and the tabs' and the
-//! lists' focus arithmetic.
+//! tab's search shows and what it marks in them, the Notes tab's drafts
+//! (their words, and how many show before "Show all"), and the tabs' and
+//! the lists' focus arithmetic.
 
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
@@ -357,6 +358,90 @@ pub fn marked<'a>(text: &'a str, marks: &[(usize, usize)]) -> Vec<(&'a str, bool
     pieces
 }
 
+// ---- The Notes tab's drafts: which are listed, and in what order, is
+// `note_text`'s (`Drafts::listed`).
+
+/// The heading over the drafts.
+pub const DRAFTS_TITLE: &str = "Drafts on this computer";
+
+/// The line under it: the drafts' limits (`note_text::DRAFT_DAYS`,
+/// `note_text::MAX_DRAFTS`), and that a backup has none.
+pub const DRAFTS_KEPT: &str = "Kept for 30 days, the newest 20. Not in backups.";
+
+/// How many drafts show until the reader asks for the rest, so that 20 of
+/// them can't push the saved notes off the screen.
+pub const DRAFTS_FOLDED: usize = 3;
+
+/// How many of `count` drafts show: all of them once asked for (`all`) or
+/// while the search filters them, else the first [`DRAFTS_FOLDED`].
+pub fn drafts_shown(count: usize, all: bool, searching: bool) -> usize {
+    if all || searching {
+        count
+    } else {
+        count.min(DRAFTS_FOLDED)
+    }
+}
+
+/// The button that shows the rest of `count` drafts.
+pub fn show_all_drafts(count: usize) -> String {
+    format!("Show all {count} drafts")
+}
+
+/// A draft's line under its reference: whether it's an edit of a saved
+/// note, and when it was kept (`note_text::ago`).
+pub fn draft_meta(edit: bool, ago: &str) -> String {
+    let what = if edit {
+        "Changes to a saved note"
+    } else {
+        "New note"
+    };
+    format!("{what} \u{b7} {ago}")
+}
+
+/// A draft's button (`Continue`, `Discard`) by name, which says whether
+/// it's a new note's draft or an edit's: there may be one of each on
+/// `reference`.
+pub fn draft_button(verb: &str, edit: bool, reference: &str) -> String {
+    if edit {
+        format!("{verb} your changes to the note on {reference}")
+    } else {
+        format!("{verb} the new note on {reference}")
+    }
+}
+
+/// Said once a draft is discarded, before Undo.
+pub fn draft_discarded(reference: &str) -> String {
+    format!("Draft on {reference} discarded.")
+}
+
+/// Said when a draft couldn't be discarded, with why.
+pub fn draft_not_discarded(reference: &str, error: &str) -> String {
+    format!("The draft on {reference} wasn\u{2019}t discarded: {error}")
+}
+
+/// Said once Undo has brought a draft back.
+pub fn draft_back(reference: &str) -> String {
+    format!("Draft on {reference} is back.")
+}
+
+/// Said when Undo finds a newer draft in the discarded one's place.
+pub fn draft_newer_kept(reference: &str) -> String {
+    format!(
+        "There\u{2019}s a newer draft on {reference}, so the old one wasn\u{2019}t brought back."
+    )
+}
+
+/// Said when Undo finds the note a draft was an edit of deleted: its draft
+/// would go with it.
+pub fn draft_note_gone(reference: &str) -> String {
+    format!("The note on {reference} is gone, so its draft wasn\u{2019}t brought back.")
+}
+
+/// Said, with Undo again, when a draft couldn't be brought back, with why.
+pub fn draft_not_back(reference: &str, error: &str) -> String {
+    format!("The draft on {reference} wasn\u{2019}t brought back: {error}")
+}
+
 /// The tab a key moves to from tab `index` of `count`: ArrowRight and
 /// ArrowLeft go round, Home and End go to either end; any other key
 /// doesn't move.
@@ -626,6 +711,71 @@ mod tests {
                 &reference_marks(reference, 22, &query_words("sol 2"))
             ),
             ["Sol", "2"]
+        );
+    }
+
+    #[test]
+    fn three_drafts_show_until_the_rest_are_asked_for_or_searched() {
+        assert_eq!(drafts_shown(0, false, false), 0);
+        assert_eq!(drafts_shown(3, false, false), 3);
+        assert_eq!(drafts_shown(7, false, false), 3);
+        assert_eq!(drafts_shown(7, true, false), 7);
+        assert_eq!(drafts_shown(7, false, true), 7);
+        assert_eq!(show_all_drafts(7), "Show all 7 drafts");
+    }
+
+    #[test]
+    fn a_draft_says_whose_it_is_and_when_it_was_kept() {
+        assert_eq!(
+            draft_meta(false, "2 hours ago"),
+            "New note \u{b7} 2 hours ago"
+        );
+        assert_eq!(
+            draft_meta(true, "yesterday"),
+            "Changes to a saved note \u{b7} yesterday"
+        );
+        assert_eq!(
+            draft_button("Continue", false, "John 3:16"),
+            "Continue the new note on John 3:16"
+        );
+        assert_eq!(
+            draft_button("Discard", true, "John 3:16"),
+            "Discard your changes to the note on John 3:16"
+        );
+    }
+
+    #[test]
+    fn the_drafts_line_says_the_limits_there_are() {
+        assert_eq!(
+            DRAFTS_KEPT,
+            format!(
+                "Kept for {} days, the newest {}. Not in backups.",
+                crate::note_text::DRAFT_DAYS,
+                crate::note_text::MAX_DRAFTS
+            )
+        );
+    }
+
+    #[test]
+    fn discard_and_undo_say_how_they_went() {
+        let on = "John 3:16";
+        assert_eq!(draft_discarded(on), "Draft on John 3:16 discarded.");
+        assert_eq!(draft_back(on), "Draft on John 3:16 is back.");
+        assert_eq!(
+            draft_not_discarded(on, "Full."),
+            "The draft on John 3:16 wasn’t discarded: Full."
+        );
+        assert_eq!(
+            draft_not_back(on, "Full."),
+            "The draft on John 3:16 wasn’t brought back: Full."
+        );
+        assert_eq!(
+            draft_newer_kept(on),
+            "There’s a newer draft on John 3:16, so the old one wasn’t brought back."
+        );
+        assert_eq!(
+            draft_note_gone(on),
+            "The note on John 3:16 is gone, so its draft wasn’t brought back."
         );
     }
 

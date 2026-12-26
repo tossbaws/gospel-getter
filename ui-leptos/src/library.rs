@@ -27,6 +27,15 @@
 //! rather than in it, so the links in the note are links of their own;
 //! its Edit and Copy as Markdown follow.
 //!
+//! Above the notes, only when there are any, are the drafts on this
+//! computer (text typed in the note editor and not saved, `note_text`):
+//! those the editor would offer, newest first, the first few until "Show
+//! all" is pressed, filtered by the same search. Continue opens the
+//! passage and the editor with the draft's text in it; Discard forgets the
+//! draft, with Undo in the toast. They're read again as the Library opens,
+//! as the notes load (which a save, a delete and an import have them do)
+//! and after a Discard or its Undo, and reading them writes nothing.
+//!
 //! Boot, an import, a translation switch and the card ask for the lists to
 //! be reloaded ([`refresh`]), and `page` and the card are given what the
 //! welcome and the reader's own marks need as each list loads
@@ -55,8 +64,8 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Element, HtmlElement, KeyboardEvent, MouseEvent};
 
 use crate::bridge;
-use crate::card;
-use crate::card_text::{OPEN_BESIDE, beside_label};
+use crate::card::{self, Writing};
+use crate::card_text::{OPEN_BESIDE, UNDO_MS, beside_label};
 use crate::dom::{self, closest, data_number};
 use crate::dto::{
     Bookmark, FindingRequest, HighlightPassage, Note, PassageArgs, RemoveBookmarkArgs,
@@ -66,7 +75,9 @@ use crate::findings_text;
 use crate::intent::{Claim, Generation};
 use crate::ipc;
 use crate::library_text::{self as text, List};
+use crate::note_editor::{self, draft_reference};
 use crate::note_markdown::{self, Layout};
+use crate::note_text::{self, Draft, DraftPassage, Drafts, PutBack, Saved};
 use crate::surfaces::{self, Surface};
 
 /// A list as last shown: its rows, or why it couldn't be loaded (or a row
@@ -115,6 +126,49 @@ impl NoteRow {
     }
 }
 
+/// The drafts as last read, and when the Library was last opened: "2 hours
+/// ago" is worked out then, so it doesn't change under the reader.
+struct DraftsRead {
+    drafts: Drafts,
+    opened: f64,
+}
+
+/// A draft in the list, and what the search looks for in it.
+#[derive(Clone, PartialEq)]
+struct DraftRow {
+    draft: Draft,
+    reference: String,
+    /// "New note · 2 hours ago".
+    meta: String,
+    search: text::Searchable,
+}
+
+impl DraftRow {
+    fn new(draft: Draft, opened: f64) -> Self {
+        let DraftPassage {
+            book,
+            chapter,
+            start,
+            end,
+        } = draft.passage;
+        Self {
+            reference: draft_reference(draft.passage),
+            meta: text::draft_meta(
+                draft.edits_note().is_some(),
+                &note_text::ago(opened - draft.at),
+            ),
+            search: text::Searchable::new(
+                book,
+                &crate::page::book_name(book).unwrap_or_default(),
+                chapter,
+                (start, end),
+                &draft.text,
+            ),
+            draft,
+        }
+    }
+}
+
 thread_local! {
     /// The Library, once it has mounted (`None` before: see `page`).
     static LIBRARY: Cell<Option<Library>> = const { Cell::new(None) };
@@ -132,14 +186,19 @@ pub fn refresh(lists: &[&str]) -> Option<js_sys::Promise> {
 /// A header surface opened (`surfaces`): a removal waiting to move focus
 /// is let go, as any surface opening or closing (the Library's own among
 /// them, and a modal's, which closes them) is newer than it; and the
-/// Library opening reads the findings again (an agent may have saved some
-/// while the app was open).
+/// Library opening reads the drafts again, folded, and the findings (an
+/// agent may have saved some while the app was open).
 pub fn surface_opened(surface: Surface) {
     let Some(library) = LIBRARY.get() else {
         return;
     };
     library.focus.update_value(Generation::cancel);
     if surface == Surface::Library {
+        library.drafts_unfolded.set(false);
+        library.drafts.set(DraftsRead {
+            drafts: note_editor::read_drafts(),
+            opened: note_editor::now(),
+        });
         spawn_local(library.reload_findings());
     }
 }
@@ -166,6 +225,14 @@ struct Library {
     bookmarks: RwSignal<Option<Shown<Bookmark>>>,
     highlights: RwSignal<Option<Shown<HighlightPassage>>>,
     notes: RwSignal<Option<Shown<NoteRow>>, LocalStorage>,
+    drafts: RwSignal<DraftsRead>,
+    /// The drafts listed, before the search filters them. A memo, so notes
+    /// reloaded with nothing changed for the drafts leave their rows, and
+    /// focus in them, alone.
+    draft_rows: Memo<Vec<DraftRow>>,
+    /// Whether "Show all" has been pressed since the Library opened.
+    drafts_unfolded: RwSignal<bool>,
+    draft_box: NodeRef<html::Div>,
     /// The AI findings, by request; and their latest reload.
     findings: RwSignal<Option<Shown<FindingRequest>>>,
     findings_token: StoredValue<u64>,
@@ -223,10 +290,21 @@ fn focus_plain(el: &HtmlElement) {
 
 impl Library {
     fn new() -> Self {
+        let notes = RwSignal::new_local(None);
+        let drafts = RwSignal::new(DraftsRead {
+            drafts: Drafts::default(),
+            opened: note_editor::now(),
+        });
         Self {
             bookmarks: RwSignal::new(None),
             highlights: RwSignal::new(None),
-            notes: RwSignal::new_local(None),
+            notes,
+            drafts,
+            draft_rows: Memo::new(move |_| {
+                notes.with(|notes| drafts.with(|read| draft_rows(read, notes.as_ref())))
+            }),
+            drafts_unfolded: RwSignal::new(false),
+            draft_box: NodeRef::new(),
             findings: RwSignal::new(None),
             findings_token: StoredValue::new(0),
             finding_box: NodeRef::new(),
@@ -388,9 +466,7 @@ impl Library {
         match answer {
             Ok((items, raw)) => {
                 // Every note there is: a draft of any other goes.
-                crate::note_editor::keep_drafts_of(
-                    &items.iter().map(|note| note.id).collect::<Vec<_>>(),
-                );
+                note_editor::keep_drafts_of(&items.iter().map(|note| note.id).collect::<Vec<_>>());
                 let raw = js_sys::Array::from(&raw);
                 let rows = items
                     .into_iter()
@@ -398,11 +474,13 @@ impl Library {
                     .map(|(note, raw)| NoteRow::new(note, raw))
                     .collect();
                 self.notes.set(Some(Shown::rows(rows)));
+                self.read_drafts();
                 loaded(List::Notes, &raw);
             }
             Err(e) => {
                 ipc::log_error("Failed to load notes", &e);
                 self.show_error(List::Notes, List::Notes.load_failed(&ipc::error_text(&e)));
+                self.read_drafts();
                 loaded(List::Notes, &JsValue::NULL);
             }
         }
@@ -498,7 +576,7 @@ impl Library {
                     verse_start: f.verse_start,
                     verse_end: f.verse_end,
                 },
-                &JsValue::NULL,
+                None,
             );
         }
     }
@@ -552,15 +630,20 @@ impl Library {
     // ---- The rows' clicks.
 
     /// A row is one link to its passage: a click anywhere on it outside its
-    /// own buttons is a click on its `.bookmark-open`. Any other click goes
-    /// to `on_button`, with the element clicked.
+    /// own buttons is a click on its `.bookmark-open` (a draft's row's
+    /// Continue). Any other click goes to `on_button`, with the element
+    /// clicked.
     fn on_list_click(event: &MouseEvent, on_button: impl FnOnce(Element)) {
         let Some(target) = target_of(event) else {
             return;
         };
         if closest(&target, "button, a, input").is_none() {
             let open = closest(&target, ".bookmark-item")
-                .and_then(|row| row.query_selector(".bookmark-open").ok().flatten())
+                .and_then(|row| {
+                    row.query_selector(".bookmark-open, .draft-continue")
+                        .ok()
+                        .flatten()
+                })
                 .and_then(|open| open.dyn_into::<HtmlElement>().ok());
             if let Some(open) = open {
                 open.click();
@@ -600,9 +683,10 @@ impl Library {
     }
 
     /// Opens a passage: the Library closes (focus back to its button, or
-    /// left for the editor), and the reader jumps there.
-    fn open(passage: PassageArgs, note: &JsValue) {
-        surfaces::close(note.is_null());
+    /// left for the editor), and the reader jumps there, then opens the
+    /// editor on what's to be written, if anything is.
+    fn open(passage: PassageArgs, writing: Option<Writing>) {
+        surfaces::close(writing.is_none());
         crate::reader::open(
             crate::pane::active(),
             &crate::reader::OpenPassage {
@@ -611,7 +695,7 @@ impl Library {
                 verse_start: Some(passage.verse_start),
                 verse_end: Some(passage.verse_end),
             },
-            note.clone(),
+            writing,
         );
     }
 
@@ -636,11 +720,11 @@ impl Library {
 
     /// Opens the row's passage (`open`, with a note to edit), or beside
     /// it, as `button` (the row's link, Edit or Open beside) says.
-    fn open_from(button: &Element, passage: PassageArgs, note: &JsValue) {
+    fn open_from(button: &Element, passage: PassageArgs, writing: Option<Writing>) {
         if button.class_list().contains("library-beside") {
             Self::open_beside(passage);
         } else {
-            Self::open(passage, note);
+            Self::open(passage, writing);
         }
     }
 
@@ -670,7 +754,7 @@ impl Library {
                     verse_start: bookmark.verse_start,
                     verse_end: bookmark.verse_end,
                 },
-                &JsValue::NULL,
+                None,
             );
             return;
         }
@@ -729,7 +813,7 @@ impl Library {
             verse_end: passage.verse_end,
         };
         let Some(remove) = remove else {
-            Self::open_from(button, args, &JsValue::NULL);
+            Self::open_from(button, args, None);
             return;
         };
         let list = self.highlight_list;
@@ -828,7 +912,6 @@ impl Library {
             return;
         };
         let note = &row.note;
-        let none = JsValue::NULL;
         Self::open_from(
             &button,
             PassageArgs {
@@ -837,8 +920,207 @@ impl Library {
                 verse_start: note.verse_start,
                 verse_end: note.verse_end,
             },
-            if edit.is_some() { &row.raw } else { &none },
+            edit.is_some().then(|| Writing::Edit(row.raw.clone())),
         );
+    }
+
+    // ---- The Notes tab's drafts.
+
+    /// Reads the drafts again: something may have changed them.
+    fn read_drafts(self) {
+        self.drafts
+            .update(|read| read.drafts = note_editor::read_drafts());
+    }
+
+    /// The search's words, for the drafts: none while the box is off (no
+    /// notes to search), as what's left in it couldn't be cleared.
+    fn draft_words(self) -> Vec<String> {
+        if self.no_notes() {
+            Vec::new()
+        } else {
+            self.query.with(|q| text::query_words(q))
+        }
+    }
+
+    /// The drafts the search finds, and how many of them show.
+    fn drafts_found(self) -> (Vec<DraftRow>, usize) {
+        let words = self.draft_words();
+        let found: Vec<DraftRow> = self.draft_rows.with(|rows| {
+            let all: Vec<&text::Searchable> = rows.iter().map(|row| &row.search).collect();
+            text::found(&all, &words)
+                .into_iter()
+                .map(|index| rows[index].clone())
+                .collect()
+        });
+        let shown = text::drafts_shown(found.len(), self.drafts_unfolded.get(), !words.is_empty());
+        (found, shown)
+    }
+
+    /// Whether there are no notes for the search to search.
+    fn no_notes(self) -> bool {
+        self.notes.with(|s| {
+            s.as_ref()
+                .is_none_or(|s| s.error.is_some() || s.items.is_empty())
+        })
+    }
+
+    /// The buttons `selector` finds among the drafts, in the rows' order.
+    fn draft_buttons(self, selector: &str) -> Vec<HtmlElement> {
+        self.draft_box
+            .get_untracked()
+            .map(|drafts| dom::query_all(&drafts, selector))
+            .unwrap_or_default()
+    }
+
+    /// A click in the drafts, on one of their buttons.
+    fn on_draft_click(self, target: Element) {
+        if closest(&target, ".drafts-show-all").is_some() {
+            self.show_all_drafts();
+            return;
+        }
+        let Some(key) = closest(&target, ".draft-item").and_then(|r| r.get_attribute("data-draft"))
+        else {
+            return;
+        };
+        let Some(row) = self
+            .draft_rows
+            .with_untracked(|rows| rows.iter().find(|row| row.draft.key == key).cloned())
+        else {
+            return;
+        };
+        if closest(&target, ".draft-continue").is_some() {
+            self.continue_draft(row.draft);
+        } else if let Some(discard) = closest(&target, ".draft-discard") {
+            self.discard_draft(&row, &discard);
+        }
+    }
+
+    /// "Show all": the rest of the drafts in place, focus on the first of
+    /// them, as the button it was on goes.
+    fn show_all_drafts(self) {
+        let claim = self.focus.try_update_value(Generation::claim);
+        self.drafts_unfolded.set(true);
+        spawn_local(async move {
+            tick().await;
+            let first = self
+                .draft_buttons(".draft-continue")
+                .into_iter()
+                .nth(text::DRAFTS_FOLDED);
+            self.refocus(claim, List::Notes, first);
+        });
+    }
+
+    /// Continue: the draft's passage, then the note editor with its text in
+    /// it (`reader::open`). The draft stays kept: nothing here changes it.
+    fn continue_draft(self, draft: Draft) {
+        let note = match draft.edits_note() {
+            None => None,
+            Some(id) => {
+                let Some(raw) = self.notes.with_untracked(|s| {
+                    let row = s.as_ref()?.items.iter().find(|row| row.note.id == id)?;
+                    Some(row.raw.clone())
+                }) else {
+                    return;
+                };
+                Some(raw)
+            }
+        };
+        let passage = draft.passage;
+        Self::open(
+            PassageArgs {
+                book_id: passage.book,
+                chapter: passage.chapter,
+                verse_start: passage.start,
+                verse_end: passage.end,
+            },
+            Some(Writing::Continue { draft, note }),
+        );
+    }
+
+    /// Discard: the draft goes at once, with Undo in the toast, and focus
+    /// goes to the next one's Discard, else the Notes tab, by the lists'
+    /// rule ([`Library::refocus`]). If it can't be forgotten, its row stays
+    /// and the toast says why.
+    fn discard_draft(self, row: &DraftRow, button: &Element) {
+        let position = self
+            .draft_buttons(".draft-discard")
+            .iter()
+            .position(|b| dom::same(Some(button), b.as_ref()));
+        match note_editor::take_draft(&row.draft.key) {
+            Ok(Some(gone)) => {
+                self.offer_draft_undo(&text::draft_discarded(&row.reference), false, gone);
+            }
+            // Gone already: the list only has to catch up.
+            Ok(None) => {}
+            Err(e) => {
+                ipc::log_error("A note draft couldn't be discarded", &e);
+                crate::page::set_data_status(
+                    &text::draft_not_discarded(&row.reference, &ipc::error_text(&e)),
+                    true,
+                );
+                return;
+            }
+        }
+        let claim = self.focus.try_update_value(Generation::claim);
+        self.read_drafts();
+        spawn_local(async move {
+            tick().await;
+            let buttons = self.draft_buttons(".draft-discard");
+            let next = position
+                .and_then(|p| text::next_after_removing(p, buttons.len()))
+                .map(|i| buttons[i].clone())
+                .or_else(|| {
+                    self.tabs[List::Notes.index()]
+                        .get_untracked()
+                        .map(Into::into)
+                });
+            self.refocus(claim, List::Notes, next);
+        });
+    }
+
+    /// Says `message` in the toast, with an Undo that brings `gone` back.
+    fn offer_draft_undo(self, message: &str, is_error: bool, gone: Draft) {
+        let undo = if is_error {
+            crate::page::set_data_error_with_action(message, "Undo")
+        } else {
+            crate::page::set_data_status_with_action(message, "Undo", UNDO_MS)
+        };
+        if let Some(undo) = undo {
+            dom::on_click(&undo, move |_| self.undo_draft_discard(gone.clone()));
+        }
+    }
+
+    /// Undo: the draft as it was, unless there's a newer one, or the note
+    /// it was an edit of has gone (the next notes loaded would drop it,
+    /// `note_editor::keep_drafts_of`). One that can't be kept is still
+    /// offered.
+    fn undo_draft_discard(self, gone: Draft) {
+        crate::page::set_data_status("", false);
+        let reference = draft_reference(gone.passage);
+        let note_gone = gone.edits_note().is_some_and(|id| {
+            self.notes.with_untracked(|s| {
+                s.as_ref()
+                    .is_some_and(|s| s.error.is_none() && !s.items.iter().any(|r| r.note.id == id))
+            })
+        });
+        if note_gone {
+            crate::page::set_data_status(&text::draft_note_gone(&reference), false);
+            return;
+        }
+        match note_editor::put_back_draft(gone.clone()) {
+            Ok(PutBack::Back) => {
+                crate::page::set_data_status(&text::draft_back(&reference), false);
+            }
+            Ok(PutBack::NewerKept) => {
+                crate::page::set_data_status(&text::draft_newer_kept(&reference), false);
+            }
+            Err(e) => {
+                ipc::log_error("A note draft couldn't be brought back", &e);
+                let message = text::draft_not_back(&reference, &ipc::error_text(&e));
+                self.offer_draft_undo(&message, true, gone);
+            }
+        }
+        self.read_drafts();
     }
 
     // ---- The Notes tab's search.
@@ -1119,6 +1401,103 @@ fn note_rows(shown: Option<Shown<NoteRow>>, query: &str) -> AnyView {
         .into_any()
 }
 
+/// The drafts to list (`Drafts::listed`): an edit's only while its note is
+/// among `notes`, which there are none of until they've loaded, or when
+/// they couldn't be.
+fn draft_rows(read: &DraftsRead, notes: Option<&Shown<NoteRow>>) -> Vec<DraftRow> {
+    let notes = notes
+        .filter(|s| s.error.is_none())
+        .map_or(&[][..], |s| &s.items);
+    let saved = |id: i64| {
+        let note = &notes.iter().find(|row| row.note.id == id)?.note;
+        Some(Saved {
+            passage: DraftPassage {
+                book: note.book_id,
+                chapter: note.chapter,
+                start: note.verse_start,
+                end: note.verse_end,
+            },
+            text: &note.body,
+        })
+    };
+    read.drafts
+        .listed(saved, read.opened)
+        .into_iter()
+        .map(|draft| DraftRow::new(draft.clone(), read.opened))
+        .collect()
+}
+
+/// The drafts on this computer: the first `shown` of `rows`, with what the
+/// search's `words` found marked, and "Show all" while there are more;
+/// nothing when there are none.
+fn draft_section(rows: Vec<DraftRow>, shown: usize, words: &[String]) -> AnyView {
+    if rows.is_empty() {
+        return ().into_any();
+    }
+    let count = rows.len();
+    let items = rows
+        .into_iter()
+        .take(shown)
+        .enumerate()
+        .map(|(index, row)| {
+            let DraftRow {
+                draft,
+                reference,
+                meta,
+                ..
+            } = row;
+            let edit = draft.edits_note().is_some();
+            let preview_id = format!("draft-preview-{index}");
+            let marked = with_marks(
+                &reference,
+                &text::reference_marks(&reference, draft.passage.book, words),
+            );
+            // Its references aren't links here: the backend finds those in
+            // a note as it's listed, and a draft never goes to it.
+            let preview = note_markdown::note_html(&draft.text, &[], words, Layout::OneLine);
+            view! {
+                <li class="bookmark-item draft-item" data-draft=draft.key>
+                    <div class="note-item-main">
+                        <span class="bookmark-ref">{marked}</span>
+                        <span class="draft-meta">{meta}</span>
+                        <div class="note-preview note-text" id=preview_id.clone() inner_html=preview></div>
+                    </div>
+                    " "
+                    <span class="note-item-actions">
+                        <button
+                            type="button"
+                            class="draft-continue"
+                            aria-label=text::draft_button("Continue", edit, &reference)
+                            aria-describedby=preview_id.clone()
+                        >
+                            "Continue"
+                        </button>
+                        <button
+                            type="button"
+                            class="draft-discard"
+                            aria-label=text::draft_button("Discard", edit, &reference)
+                            aria-describedby=preview_id
+                        >
+                            "Discard"
+                        </button>
+                    </span>
+                </li>
+            }
+        })
+        .collect_view();
+    view! {
+        <section class="drafts" aria-labelledby="drafts-title">
+            <h3 id="drafts-title" class="library-section-title drafts-title">{text::DRAFTS_TITLE}</h3>
+            <p class="drafts-kept">{text::DRAFTS_KEPT}</p>
+            <ul id="draft-list" class="bookmark-list" aria-labelledby="drafts-title">{items}</ul>
+            {(shown < count).then(|| view! {
+                <button type="button" class="drafts-show-all note-link">{text::show_all_drafts(count)}</button>
+            })}
+        </section>
+    }
+    .into_any()
+}
+
 /// The AI findings, by request, apart from the reader's own notes: nothing
 /// until there are some.
 fn finding_groups(shown: Option<Shown<FindingRequest>>) -> AnyView {
@@ -1231,6 +1610,11 @@ pub fn mount() {
             dom::on(&list, name, move |event| library.on_note_near(&event));
         }
     }
+    if let Some(drafts) = library.draft_box.get_untracked() {
+        dom::on_click(&drafts, move |event| {
+            Library::on_list_click(&event, |target| library.on_draft_click(target));
+        });
+    }
     if let Some(found) = library.finding_box.get_untracked() {
         dom::on_click(&found, move |event| library.on_finding_click(&event));
     }
@@ -1262,13 +1646,10 @@ fn lists(library: Library) -> impl IntoView {
     let [tab_bookmarks, tab_highlights, tab_notes] = library.tabs;
     let [panel_bookmarks, panel_highlights, panel_notes] = library.panels;
     // The search needs notes to search.
-    let no_notes = move || {
-        library.notes.with(|s| {
-            s.as_ref()
-                .is_none_or(|s| s.error.is_some() || s.items.is_empty())
-        })
-    };
-    // "My notes" is said only when there are findings apart from them.
+    let no_notes = move || library.no_notes();
+    let no_drafts = move || library.drafts_found().0.is_empty();
+    // "My notes" is said only when there are drafts or findings apart from
+    // them.
     let no_findings = move || {
         library.findings.with(|s| {
             s.as_ref()
@@ -1364,7 +1745,7 @@ fn lists(library: Library) -> impl IntoView {
                     class="note-search"
                     placeholder="Search notes"
                     aria-label="Search notes"
-                    aria-controls="note-list"
+                    aria-controls=move || if no_drafts() { "note-list" } else { "draft-list note-list" }
                     aria-describedby="note-search-count"
                     autocomplete="off"
                     spellcheck="false"
@@ -1374,7 +1755,13 @@ fn lists(library: Library) -> impl IntoView {
                 />
             </div>
             <p id="note-search-count" class="note-search-count" aria-live="polite">{search_count}</p>
-            <h3 class="library-section-title my-notes-title" hidden=no_findings>{findings_text::MY_NOTES}</h3>
+            <div node_ref=library.draft_box class="draft-box">
+                {move || {
+                    let (rows, shown) = library.drafts_found();
+                    draft_section(rows, shown, &library.draft_words())
+                }}
+            </div>
+            <h3 class="library-section-title my-notes-title" hidden=move || no_findings() && no_drafts()>{findings_text::MY_NOTES}</h3>
             <ul
                 node_ref=library.note_list
                 id="note-list"
