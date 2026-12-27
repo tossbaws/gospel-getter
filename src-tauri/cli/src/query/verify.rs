@@ -4,7 +4,8 @@
 //! The real text is what `get_passage` gives: the clean text the app's Copy
 //! gives (F1), a passage's verses joined by one space. Nothing here edits it,
 //! and only the quote's own ends are trimmed. Case, punctuation, the style of
-//! an apostrophe and every space inside the quote all count.
+//! an apostrophe and every space inside the quote all count. The comparison is
+//! core's `domain::quotation`, which the app's Check a quotation makes too.
 //!
 //! A phrase search only suggests where to look: it folds case and punctuation,
 //! so it can't say a quote is there. Only [`verbatim`] and
@@ -14,6 +15,9 @@ use anyhow::bail;
 use clap::Args;
 use gospel_getter_core::db::{self, Translation};
 use gospel_getter_core::domain::query::SearchQuery;
+use gospel_getter_core::domain::quotation::{
+    JoinedVerses, MAX_QUOTE_CHARS, QuoteDifference, QuoteStatus, first_difference, verbatim,
+};
 use gospel_getter_core::passage_reference::passage_reference;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,16 +25,12 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::{Library, OPEN_THE_APP};
 
-/// The longest quotation checked, in characters.
-const MAX_QUOTE_CHARS: usize = 10_000;
 /// The most verses one phrase search suggests, and places a quote is said to be.
 const MAX_CANDIDATES: u32 = 200;
 /// How many of a quote's words make a phrase to search for.
 const PHRASE_WORDS: usize = 8;
 /// How many of a quote's words a phrase may start at.
 const PHRASE_STARTS: usize = 32;
-/// How much of the quote and the real text a difference shows, in characters.
-const SHOWN_CHARS: usize = 40;
 
 /// Arguments of `verify_quote`.
 #[derive(Debug, Clone, Args, Deserialize, JsonSchema)]
@@ -44,41 +44,6 @@ pub struct VerifyQuoteArgs {
     /// A translation's code, such as kjv, bsb or web. Default: the one the reader last read. No other translation is looked in.
     #[arg(long)]
     pub translation: Option<String>,
-}
-
-/// What a quote was found to be.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum QuoteStatus {
-    /// The whole of the passage, character for character.
-    Exact,
-    /// A contiguous part of the passage, character for character.
-    ExactPart,
-    /// Not in the passage: the difference says where it first departs.
-    Differs,
-    /// Not in the passage given, but character for character in others.
-    Elsewhere,
-    /// Not in this translation as quoted.
-    NotFound,
-}
-
-/// Where a quote first departs from a passage.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct QuoteDifference {
-    /// Which character of the quote, from 1, counting characters, not bytes.
-    pub position: usize,
-    /// Which word of the quote it's in, from 1. A space counts to the word
-    /// before it.
-    pub word: usize,
-    /// The quote from that character, up to 40 characters of it.
-    pub quoted: String,
-    /// The real text from the same point, up to 40 characters of it: empty
-    /// where the quote runs on past the end of the text.
-    pub actual: String,
-    /// When the two characters there only look alike, what each one is. It only
-    /// explains the difference: they are still different characters.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
 }
 
 /// A passage that has a quote, character for character.
@@ -166,10 +131,10 @@ impl Library {
         reference: &str,
     ) -> anyhow::Result<VerifyQuoteOut> {
         let passage = self.passage_in(translation, reference).await?;
-        let verses: Vec<&str> = passage.verses.iter().map(|v| v.text.as_str()).collect();
+        let joined = JoinedVerses::new(passage.verses.into_iter().map(|v| (v.verse, v.text)));
         let checked = QuotePlace {
             reference: passage.reference,
-            text: verses.join(" "),
+            text: joined.text,
         };
         let notice = passage.notice;
         if let Some(status) = verbatim(quote, &checked.text) {
@@ -384,89 +349,6 @@ impl Library {
     }
 }
 
-/// A verse of a [`JoinedVerses`]: its number, and its bytes in the text.
-#[derive(Debug)]
-struct JoinedVerse {
-    number: i64,
-    start: usize,
-    end: usize,
-}
-
-/// Consecutive verses' text, joined by one space, knowing which verse is where.
-#[derive(Debug, Default)]
-struct JoinedVerses {
-    text: String,
-    verses: Vec<JoinedVerse>,
-}
-
-impl JoinedVerses {
-    fn new(verses: impl IntoIterator<Item = (i64, String)>) -> Self {
-        let mut joined = Self::default();
-        for (number, text) in verses {
-            if !joined.verses.is_empty() {
-                joined.text.push(' ');
-            }
-            let start = joined.text.len();
-            joined.text.push_str(&text);
-            joined.verses.push(JoinedVerse {
-                number,
-                start,
-                end: joined.text.len(),
-            });
-        }
-        joined
-    }
-
-    /// Each place `quote` (not empty, no whitespace at its ends) is, character
-    /// for character, even across verses: the verses it's in, first and last,
-    /// and their whole text.
-    fn places_of(&self, quote: &str) -> Vec<((i64, i64), &str)> {
-        let mut places: Vec<((i64, i64), &str)> = self
-            .text
-            .char_indices()
-            .filter(|&(at, _)| self.text[at..].starts_with(quote))
-            .filter_map(|(at, _)| {
-                let starting_by = |limit: usize| self.verses.iter().rfind(|v| v.start <= limit);
-                let first = starting_by(at)?;
-                let last = starting_by(at + quote.len().checked_sub(1)?)?;
-                let text = &self.text[first.start..last.end];
-                Some(((first.number, last.number), text))
-            })
-            .collect();
-        places.dedup();
-        places
-    }
-
-    /// The verses from `verse` on, as many as it takes to be at least `chars`
-    /// characters long, or all of them if they aren't: the first and last
-    /// verses, and their whole text.
-    fn window_from(&self, verse: i64, chars: usize) -> Option<((i64, i64), &str)> {
-        let at = self.verses.iter().position(|v| v.number == verse)?;
-        let verses = &self.verses[at..];
-        let first = verses.first()?;
-        let last = verses
-            .iter()
-            .find(|v| self.text[first.start..v.end].chars().count() >= chars)
-            .or(verses.last())?;
-        Some((
-            (first.number, last.number),
-            &self.text[first.start..last.end],
-        ))
-    }
-}
-
-/// How a quote stands to a passage's text, if it's there at all: the promise of
-/// this tool, in characters, with nothing folded and nothing trimmed.
-fn verbatim(quote: &str, text: &str) -> Option<QuoteStatus> {
-    if quote == text {
-        Some(QuoteStatus::Exact)
-    } else if text.contains(quote) {
-        Some(QuoteStatus::ExactPart)
-    } else {
-        None
-    }
-}
-
 /// The answer for a passage that has the quote.
 fn held(
     status: QuoteStatus,
@@ -592,136 +474,6 @@ fn may_have_missed(words: &[String], too_common: &HashSet<&[String]>) -> bool {
             && (1..words.len()).any(|split| {
                 too_common.contains(&words[..split]) && too_common.contains(&words[split..])
             }))
-}
-
-/// How many characters two runs share from their start.
-fn common_prefix(a: &[char], b: &[char]) -> usize {
-    a.iter().zip(b).take_while(|(x, y)| x == y).count()
-}
-
-/// Which word the character at `position` (from 1) of `quote` is in, from 1.
-fn word_at(quote: &[char], position: usize) -> usize {
-    let mut words = 0;
-    let mut in_word = false;
-    for c in quote.iter().take(position) {
-        if c.is_whitespace() {
-            in_word = false;
-        } else if !in_word {
-            in_word = true;
-            words += 1;
-        }
-    }
-    words
-}
-
-/// The apostrophes and single quotes that can pass for one another.
-const APOSTROPHES: [char; 4] = ['\'', '\u{2018}', '\u{2019}', '\u{2bc}'];
-/// The double quotes that can pass for one another.
-const DOUBLE_QUOTES: [char; 3] = ['"', '\u{201c}', '\u{201d}'];
-/// The hyphens and dashes that can pass for one another.
-const DASHES: [char; 6] = [
-    '-', '\u{2010}', '\u{2011}', '\u{2013}', '\u{2014}', '\u{2212}',
-];
-
-/// Whether two different characters can pass for one another on a page.
-fn look_alike(a: char, b: char) -> bool {
-    let of_a_kind = |kind: &[char]| kind.contains(&a) && kind.contains(&b);
-    a != b
-        && ((a.is_whitespace() && b.is_whitespace())
-            || of_a_kind(&APOSTROPHES)
-            || of_a_kind(&DOUBLE_QUOTES)
-            || of_a_kind(&DASHES))
-}
-
-/// What to call one of the characters [`look_alike`] takes in, in a sentence.
-fn name_of(c: char) -> &'static str {
-    match c {
-        ' ' => "a space",
-        '\u{a0}' => "a no-break space",
-        '\t' => "a tab",
-        '\n' => "a newline",
-        '\r' => "a carriage return",
-        '\u{2002}' => "an en space",
-        '\u{2003}' => "an em space",
-        '\u{2009}' => "a thin space",
-        '\u{200a}' => "a hair space",
-        '\u{202f}' => "a narrow no-break space",
-        '\u{3000}' => "an ideographic space",
-        '\'' => "an apostrophe",
-        '\u{2018}' => "a left single quotation mark",
-        '\u{2019}' => "a right single quotation mark",
-        '\u{2bc}' => "a modifier letter apostrophe",
-        '"' => "a straight double quotation mark",
-        '\u{201c}' => "a left double quotation mark",
-        '\u{201d}' => "a right double quotation mark",
-        '-' => "a hyphen",
-        '\u{2010}' => "a Unicode hyphen",
-        '\u{2011}' => "a non-breaking hyphen",
-        '\u{2013}' => "an en dash",
-        '\u{2014}' => "an em dash",
-        '\u{2212}' => "a minus sign",
-        _ => "a whitespace character",
-    }
-}
-
-/// The sentence for a quote's character and the text's at a difference, when
-/// they only look alike.
-fn look_alike_note(quoted: char, actual: char) -> Option<String> {
-    look_alike(quoted, actual).then(|| {
-        format!(
-            "The text has {} (U+{:04X}) where the quote has {} (U+{:04X}).",
-            name_of(actual),
-            u32::from(actual),
-            name_of(quoted),
-            u32::from(quoted),
-        )
-    })
-}
-
-/// Where `quote`, which isn't in `text`, first departs from it. It's aligned at
-/// the place in `text` that shares the most with its start; of places that
-/// share as much, the earliest where the characters at the difference only look
-/// alike, so its note is given (the quote's "the LORD’S" against "unto the
-/// LORD; … the LORD'S", Exodus 9:29), else the earliest. But a place that
-/// doesn't get through the quote's first word has only a few letters in common
-/// with it, so then it's the start of the text. In characters throughout, so
-/// nothing is cut inside one. Only what's reported depends on this: the verdict
-/// is the comparison's ([`verbatim`]).
-fn first_difference(quote: &str, text: &str) -> QuoteDifference {
-    let quote: Vec<char> = quote.chars().collect();
-    let text: Vec<char> = text.chars().collect();
-    let looks_alike_at = |start: usize, common: usize| {
-        quote
-            .get(common)
-            .zip(text.get(start + common))
-            .is_some_and(|(&quoted, &actual)| look_alike(quoted, actual))
-    };
-    let (mut start, mut common) = (0, 0);
-    for at in 0..text.len() {
-        let shared = common_prefix(&quote, &text[at..]);
-        let tie_with_a_note = shared == common
-            && shared > 0
-            && !looks_alike_at(start, common)
-            && looks_alike_at(at, shared);
-        if shared > common || tie_with_a_note {
-            (start, common) = (at, shared);
-        }
-    }
-    let first_word = quote.iter().take_while(|c| !c.is_whitespace()).count();
-    if common < first_word {
-        (start, common) = (0, common_prefix(&quote, &text));
-    }
-    let position = common + 1;
-    QuoteDifference {
-        position,
-        word: word_at(&quote, position),
-        quoted: quote[common..].iter().take(SHOWN_CHARS).collect(),
-        actual: text[start + common..].iter().take(SHOWN_CHARS).collect(),
-        note: quote
-            .get(common)
-            .zip(text.get(start + common))
-            .and_then(|(&quoted, &actual)| look_alike_note(quoted, actual)),
-    }
 }
 
 #[cfg(test)]
