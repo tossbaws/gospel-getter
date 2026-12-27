@@ -5,6 +5,7 @@
 use gospel_getter_core::db::test_support::{TempDb, bundled, fresh_database, prepared_database};
 use gospel_getter_core::db::{self, Db};
 use gospel_getter_core::domain::quotation::JoinedVerse;
+use gospel_getter_core::domain::quotation::cases::quotation_cases;
 use serde_json::{Value, json};
 
 use super::*;
@@ -1179,6 +1180,31 @@ fn the_phrases_start_with_the_quotes_first_words() {
     assert_eq!(many[PHRASE_STARTS - 1].len(), PHRASE_WORDS);
     assert_eq!(many[PHRASE_STARTS].len(), PHRASE_WORDS - 1);
     assert_eq!(many.last().expect("a phrase").len(), 3);
+}
+
+/// The app's Check a quotation is held to these same cases
+/// (`it_answers_as_verify_quote_does`), so the two answer alike.
+#[tokio::test]
+async fn the_cases_the_app_is_held_to() {
+    let install = Install::indexed("verify_cases").await;
+    for case in quotation_cases() {
+        let said = format!("{} ({}, {})", case.what, case.reference, case.translation);
+        let answer = install
+            .check(&case.quote, Some(case.reference), case.translation)
+            .await;
+        assert_eq!(answer["status"], case.status, "{said}: {answer}");
+        assert_eq!(answer["text"], case.text.as_str(), "{said}");
+        assert_eq!(answer["translation"], case.translation, "{said}");
+        assert_eq!(answer["notice"].is_string(), case.partly_numbered, "{said}");
+        let expected = case
+            .difference
+            .map(|d| json!([d.position, d.word, d.quoted, d.actual]));
+        let difference = answer
+            .get("difference")
+            .map(|d| json!([d["position"], d["word"], d["quoted"], d["actual"]]));
+        assert_eq!(difference, expected, "{said}");
+    }
+    install.close().await;
 }
 
 // ---- What it won't do.

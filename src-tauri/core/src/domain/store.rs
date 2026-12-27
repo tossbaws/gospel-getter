@@ -59,6 +59,15 @@ impl Store {
         db::get_chapter_last_verse(self.db.read(), book_id, chapter).await
     }
 
+    /// The verse numbers a chapter has in any translation, in order.
+    pub async fn chapter_verses_numbered_anywhere(
+        &self,
+        book_id: i64,
+        chapter: i64,
+    ) -> anyhow::Result<Vec<i64>> {
+        db::get_chapter_verses_numbered_anywhere(self.db.read(), book_id, chapter).await
+    }
+
     /// The last chapter read, if any.
     pub async fn reading_position(&self) -> anyhow::Result<Option<(i64, i64, i64)>> {
         db::get_reading_position(self.db.read()).await

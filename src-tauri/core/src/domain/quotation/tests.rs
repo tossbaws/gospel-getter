@@ -232,3 +232,154 @@ fn places_across_verses_name_those_verses() {
     assert_eq!(joined.window_from(2, 400), Some(((2, 3), "a. a.")));
     assert_eq!(joined.window_from(9, 1), None);
 }
+
+// ---- What the app shows of a difference.
+
+/// How `quote` differs from `text`.
+fn how(quote: &str, text: &str) -> HowItDiffersDto {
+    shown_difference(quote, text).how
+}
+
+fn characters(quoted: &str, actual: &str) -> HowItDiffersDto {
+    HowItDiffersDto::Characters {
+        quoted: quoted.to_string(),
+        actual: actual.to_string(),
+    }
+}
+
+/// The pieces are cut between characters, whatever came before the
+/// difference: an emoji of two characters and a letter with a combining accent
+/// are more bytes than characters, and more characters than are seen.
+#[test]
+fn the_pieces_are_cut_where_the_difference_is_counted() {
+    let shared = "\u{1f44d}\u{1f3fd} cafe\u{301} \u{201c}";
+    let shown = shown_difference(&format!("{shared}yes"), &format!("{shared}no"));
+    assert_eq!(shown.position, shared.chars().count() + 1);
+    assert_eq!(shown.quoted.before, shared);
+    assert_eq!(shown.actual.before, shared);
+    assert_eq!((&*shown.quoted.at, &*shown.quoted.after), ("y", "es"));
+    assert_eq!((&*shown.actual.at, &*shown.actual.after), ("n", "o"));
+    assert!(!shown.quoted.starts_inside && !shown.quoted.goes_on);
+    assert!(!shown.actual.starts_inside && !shown.actual.goes_on);
+}
+
+/// Text found part-way in says it starts there, and so does either side cut
+/// short, at a word.
+#[test]
+fn a_piece_that_is_not_the_beginning_or_the_end_says_so() {
+    let shown = shown_difference("so loved the wrld", "For God so loved the world");
+    assert_eq!(shown.actual.before, "so loved the w");
+    assert!(shown.actual.starts_inside);
+    assert!(!shown.quoted.starts_inside);
+
+    let long = "one two three four five six seven eight nine ten ";
+    let after = "x".repeat(SHOWN_CHARS);
+    let shown = shown_difference(&format!("{long}A{after}"), &format!("{long}B"));
+    assert_eq!(shown.quoted.before, "four five six seven eight nine ten ");
+    assert_eq!(shown.quoted.before, shown.actual.before);
+    assert!(shown.quoted.starts_inside && shown.actual.starts_inside);
+    assert_eq!(shown.quoted.after.chars().count(), SHOWN_CHARS - 1);
+    assert!(shown.quoted.goes_on);
+    assert!(!shown.actual.goes_on);
+}
+
+#[test]
+fn a_space_too_many_or_too_few_is_told_from_another_character() {
+    let extra = |space: &str| HowItDiffersDto::ExtraSpace {
+        space: space.to_string(),
+    };
+    let missing = |space: &str| HowItDiffersDto::MissingSpace {
+        space: space.to_string(),
+    };
+    assert_eq!(how("one  two", "one two"), extra("a space"));
+    assert_eq!(how("one    two", "one two"), extra("a space"));
+    assert_eq!(how("one \ntwo", "one two"), extra("a line break"));
+    assert_eq!(how("for ever", "forever"), extra("a space"));
+    assert_eq!(how("onetwo", "one two"), missing("a space"));
+    // A comma left out isn't a space too many.
+    assert_eq!(how("one two", "one, two"), characters("a space", "a comma"));
+    assert_eq!(how("one, two", "one two"), characters("a comma", "a space"));
+    // What shows nothing is named, to be shown by its name.
+    let shown = shown_difference("one  two", "one two");
+    assert_eq!(shown.quoted.unseen.as_deref(), Some("a space"));
+    assert_eq!(shown.actual.unseen, None);
+}
+
+#[test]
+fn the_end_of_the_text_is_told() {
+    let shown = shown_difference("one two three", "one two");
+    assert_eq!(shown.how, HowItDiffersDto::TextEnds);
+    assert_eq!(shown.quoted.at, " ");
+    assert_eq!(
+        shown.actual,
+        ExcerptDto {
+            before: "one two".to_string(),
+            ..ExcerptDto::default()
+        }
+    );
+}
+
+#[test]
+fn characters_are_named_so_each_can_be_heard() {
+    assert_eq!(
+        how("one twa", "one two"),
+        characters("\u{201c}a\u{201d}", "\u{201c}o\u{201d}")
+    );
+    assert_eq!(
+        how("the Lord", "the LORD"),
+        characters("a small \u{201c}o\u{201d}", "a capital \u{201c}O\u{201d}")
+    );
+    assert_eq!(
+        how("one two;", "one two:"),
+        characters("a semicolon", "a colon")
+    );
+    assert_eq!(
+        how("one t\u{200b}wo", "one two"),
+        characters("an invisible character", "\u{201c}w\u{201d}")
+    );
+    assert_eq!(
+        how("one e\u{301}", "one ea"),
+        characters("an accent mark", "\u{201c}a\u{201d}")
+    );
+    // Look-alikes, in the words the note has, but for a line break.
+    for (quoted, actual, names) in [
+        (
+            '\'',
+            '\u{2019}',
+            ("an apostrophe", "a right single quotation mark"),
+        ),
+        ('-', '\u{2014}', ("a hyphen", "an em dash")),
+        ('\n', ' ', ("a line break", "a space")),
+    ] {
+        assert_eq!(
+            how(&format!("one{quoted}two"), &format!("one{actual}two")),
+            HowItDiffersDto::LookAlike {
+                quoted: names.0.to_string(),
+                actual: names.1.to_string(),
+            }
+        );
+    }
+}
+
+/// Only at the quotation's start, and only where the text has no quotation
+/// mark of its own.
+#[test]
+fn a_quotation_mark_the_text_does_not_open_with_is_told() {
+    for mark in ['"', '\u{201c}', '\'', '\u{2018}', '\u{ab}'] {
+        assert_eq!(
+            how(&format!("{mark}one two"), "one two"),
+            HowItDiffersDto::OpeningMark
+        );
+    }
+    assert_eq!(
+        how("\"one two", "\u{201c}one two"),
+        HowItDiffersDto::LookAlike {
+            quoted: "a straight double quotation mark".to_string(),
+            actual: "a left double quotation mark".to_string(),
+        }
+    );
+    assert_eq!(
+        how("one \"two", "one two"),
+        characters("a straight double quotation mark", "\u{201c}t\u{201d}")
+    );
+}

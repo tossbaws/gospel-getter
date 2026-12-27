@@ -9,6 +9,9 @@
 //! only the whitespace around the whole of it.
 
 use serde::Serialize;
+use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
+
+use crate::wire::{ExcerptDto, HowItDiffersDto, QuotationDifferenceDto};
 
 /// The longest quotation checked, in characters.
 pub const MAX_QUOTE_CHARS: usize = 10_000;
@@ -230,6 +233,13 @@ fn look_alike_note(quoted: char, actual: char) -> Option<String> {
 pub fn first_difference(quote: &str, text: &str) -> QuoteDifference {
     let quote: Vec<char> = quote.chars().collect();
     let text: Vec<char> = text.chars().collect();
+    let (start, common) = alignment(&quote, &text);
+    difference_at(&quote, &text, start, common)
+}
+
+/// Where in `text` [`first_difference`] aligns `quote`, and how many
+/// characters the two share from there.
+fn alignment(quote: &[char], text: &[char]) -> (usize, usize) {
     let looks_alike_at = |start: usize, common: usize| {
         quote
             .get(common)
@@ -238,7 +248,7 @@ pub fn first_difference(quote: &str, text: &str) -> QuoteDifference {
     };
     let (mut start, mut common) = (0, 0);
     for at in 0..text.len() {
-        let shared = common_prefix(&quote, &text[at..]);
+        let shared = common_prefix(quote, &text[at..]);
         let tie_with_a_note = shared == common
             && shared > 0
             && !looks_alike_at(start, common)
@@ -249,12 +259,18 @@ pub fn first_difference(quote: &str, text: &str) -> QuoteDifference {
     }
     let first_word = quote.iter().take_while(|c| !c.is_whitespace()).count();
     if common < first_word {
-        (start, common) = (0, common_prefix(&quote, &text));
+        (start, common) = (0, common_prefix(quote, text));
     }
+    (start, common)
+}
+
+/// The difference `common` characters into `quote`, aligned at `start` in
+/// `text`.
+fn difference_at(quote: &[char], text: &[char], start: usize, common: usize) -> QuoteDifference {
     let position = common + 1;
     QuoteDifference {
         position,
-        word: word_at(&quote, position),
+        word: word_at(quote, position),
         quoted: quote[common..].iter().take(SHOWN_CHARS).collect(),
         actual: text[start + common..].iter().take(SHOWN_CHARS).collect(),
         note: quote
@@ -264,5 +280,144 @@ pub fn first_difference(quote: &str, text: &str) -> QuoteDifference {
     }
 }
 
+/// [`first_difference`], as the app's Check a quotation shows it: the same
+/// position and the same pieces of the two texts, with a little of what comes
+/// before them, and what the difference is.
+pub fn shown_difference(quote: &str, text: &str) -> QuotationDifferenceDto {
+    let quote: Vec<char> = quote.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    let (start, common) = alignment(&quote, &text);
+    let QuoteDifference { position, word, .. } = difference_at(&quote, &text, start, common);
+    QuotationDifferenceDto {
+        position,
+        word,
+        how: how_it_differs(&quote[common..], &text[start + common..], common == 0),
+        quoted: excerpt(&quote, 0, common),
+        actual: excerpt(&text, start, start + common),
+    }
+}
+
+/// `chars` around `at`, from `start` at the earliest: up to [`SHOWN_CHARS`]
+/// before it, from the start of a word if they're cut, and as many from it on.
+fn excerpt(chars: &[char], start: usize, at: usize) -> ExcerptDto {
+    let mut from = at.saturating_sub(SHOWN_CHARS).max(start);
+    if from > start && !chars[from - 1].is_whitespace() {
+        // Cut inside a word: the rest of it goes.
+        let cut = &chars[from..at];
+        from += cut
+            .iter()
+            .position(|c| c.is_whitespace())
+            .map_or(0, |space| space + 1);
+    }
+    let end = chars.len().min(at + SHOWN_CHARS);
+    let marked = chars.get(at).copied();
+    ExcerptDto {
+        starts_inside: from > 0,
+        before: chars[from..at].iter().collect(),
+        at: marked.map(String::from).unwrap_or_default(),
+        unseen: marked.filter(|&c| leaves_no_mark(c)).map(name_in_words),
+        after: chars[end.min(at + 1)..end].iter().collect(),
+        goes_on: end < chars.len(),
+    }
+}
+
+/// What the difference is between a quotation and the text from where the two
+/// part; `at_start`, that's the quotation's first character.
+fn how_it_differs(quote: &[char], text: &[char], at_start: bool) -> HowItDiffersDto {
+    let (Some(&quoted), Some(&actual)) = (quote.first(), text.first()) else {
+        // A quotation the text lacks never ends first: all of it would be there.
+        return HowItDiffersDto::TextEnds;
+    };
+    let past_space = |chars: &[char]| chars.iter().find(|c| !c.is_whitespace()).copied();
+    if look_alike(quoted, actual) {
+        HowItDiffersDto::LookAlike {
+            quoted: name_in_words(quoted),
+            actual: name_in_words(actual),
+        }
+    } else if at_start && is_quotation_mark(quoted) && !is_quotation_mark(actual) {
+        HowItDiffersDto::OpeningMark
+    } else if quoted.is_whitespace() && past_space(quote) == Some(actual) {
+        HowItDiffersDto::ExtraSpace {
+            space: name_in_words(quoted),
+        }
+    } else if actual.is_whitespace() && past_space(text) == Some(quoted) {
+        HowItDiffersDto::MissingSpace {
+            space: name_in_words(actual),
+        }
+    } else if quoted.to_lowercase().eq(actual.to_lowercase()) {
+        // A screen reader says "L" and "l" alike.
+        let sized = |c: char| {
+            let size = if c.is_uppercase() { "capital" } else { "small" };
+            format!("a {size} {}", name_in_words(c))
+        };
+        HowItDiffersDto::Characters {
+            quoted: sized(quoted),
+            actual: sized(actual),
+        }
+    } else {
+        HowItDiffersDto::Characters {
+            quoted: name_in_words(quoted),
+            actual: name_in_words(actual),
+        }
+    }
+}
+
+/// A mark that can open a quotation.
+fn is_quotation_mark(c: char) -> bool {
+    APOSTROPHES.contains(&c)
+        || DOUBLE_QUOTES.contains(&c)
+        || matches!(
+            c,
+            '\u{ab}' | '\u{bb}' | '\u{201a}' | '\u{201b}' | '\u{201e}' | '\u{2039}' | '\u{203a}'
+        )
+}
+
+/// Whether `c` on its own shows nothing: whitespace, a control or format
+/// character (a zero-width space, say), or a combining mark, which only
+/// changes the character before it.
+fn leaves_no_mark(c: char) -> bool {
+    c.is_whitespace() || is_invisible(c) || c.general_category_group() == GeneralCategoryGroup::Mark
+}
+
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c.general_category(),
+        GeneralCategory::Control | GeneralCategory::Format
+    )
+}
+
+/// What to call any character in a sentence for a reader: in words where it's
+/// a mark a screen reader may pass over in silence, else itself in quotes. A
+/// pasted line break is a line break, whichever character it is.
+fn name_in_words(c: char) -> String {
+    let name = match c {
+        '\n' | '\r' => "a line break",
+        ',' => "a comma",
+        '.' => "a period",
+        ';' => "a semicolon",
+        ':' => "a colon",
+        '?' => "a question mark",
+        '!' => "an exclamation mark",
+        '\u{2026}' => "an ellipsis",
+        '(' => "an opening parenthesis",
+        ')' => "a closing parenthesis",
+        '[' => "an opening bracket",
+        ']' => "a closing bracket",
+        _ if c.is_whitespace()
+            || APOSTROPHES.contains(&c)
+            || DOUBLE_QUOTES.contains(&c)
+            || DASHES.contains(&c) =>
+        {
+            name_of(c)
+        }
+        _ if is_invisible(c) => "an invisible character",
+        _ if c.general_category_group() == GeneralCategoryGroup::Mark => "an accent mark",
+        _ => return format!("\u{201c}{c}\u{201d}"),
+    };
+    name.to_string()
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod cases;
 #[cfg(test)]
 mod tests;
