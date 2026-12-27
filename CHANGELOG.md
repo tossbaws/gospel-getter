@@ -4,6 +4,34 @@ What changed in each release of Gospel Getter, newest first. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.41.0] - 2027-01-01
+
+Search starts with the book you're reading, and drafts of unsaved notes
+are listed in the Library.
+
+### Added
+- **Notes** in the Library lists the drafts of unsaved notes kept on this
+  computer, above your notes, when there are any. Each shows its passage,
+  whether it's a new note or changes to a saved one, how long ago you
+  typed it and the start of its text. **Continue** opens the passage and
+  the note with the draft's text in it, and **Discard** removes the draft,
+  with **Undo**. The tab's search box looks through your drafts too.
+  Drafts are kept as before: for 30 days, the newest 20, and not in
+  backups.
+
+### Changed
+- A word search shows verses from the book you're reading first, in a
+  group of their own: the first 5, then a row that shows more of them. The
+  rest of the Bible follows. When that book has no match, the results are
+  as they were.
+
+Behind the scenes, the app's building blocks are updated to their newest
+compatible versions. Nothing changes for you.
+
+No verse changes. Backups keep the same format. Updating keeps your
+bookmarks, highlights, notes, unsaved notes, findings, reading position
+and settings.
+
 ## [2.40.1] - 2026-12-23
 
 Fixes for unsaved notes that could be lost, for replacing your data from
