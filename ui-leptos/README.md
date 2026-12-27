@@ -55,6 +55,8 @@ The dialogs:
 - `export_choice`: ☰ → Export data…'s chooser: Everything (the backup), or My notes, which opens Export notes.
 - `export_notes`: the Export notes dialog.
 - `text`: Export notes' words, numbers and filter.
+- `quotation`: Check a quotation, from the palette: a pasted text compared with one passage of one translation, and the button that opens the passage.
+- `quotation_text`: its sentences, what each side's mark shows, and the button's label.
 - `import_preview`: Import data…: the file's preview, then confirm or cancel.
 - `import_text`: the import's sentences and its add-or-replace choice.
 - `note_editor`: the note editor.
