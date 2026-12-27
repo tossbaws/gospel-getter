@@ -32,10 +32,12 @@
 use serde::{Deserialize, Serialize};
 
 pub use crate::wire::{
-    BackupSaved, BibleEdgeDto as Edge, Block as NoteBlock, BookStartDto as BookStart, Commentary,
-    CopyFormatsDto as CopyFormats, DownloadEvent, FindingDto as Finding,
-    FindingRequestDto as FindingRequest, GoToDto as GoTo, NoteLinkDto as NoteLink, NotedBook,
+    BackupSaved, BibleEdgeDto as Edge, Block as NoteBlock, BookStartDto as BookStart,
+    CheckedPassageDto as CheckedPassage, Commentary, CopyFormatsDto as CopyFormats, DownloadEvent,
+    ExcerptDto as Excerpt, FindingDto as Finding, FindingRequestDto as FindingRequest,
+    GoToDto as GoTo, HowItDiffersDto as HowItDiffers, NoteLinkDto as NoteLink, NotedBook,
     NotesExportOutcome as ExportOutcome, NotesFolderOutcome as FolderOutcome, PreviousInfo,
+    QuotationDifferenceDto as QuotationDifference, QuotationDto as QuotationAnswer,
     SearchDto as SearchAnswer, SearchGroup, SearchResultDto as SearchVerse, Span as NoteSpan,
     TranslationDto as Translation, XrefDto as Xref,
 };
@@ -624,6 +626,15 @@ pub struct CopyTextArgs {
     pub start: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<i64>,
+}
+
+/// `check_quotation`'s arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckQuotationArgs {
+    pub quotation: String,
+    pub reference: String,
+    pub translation_code: String,
 }
 
 /// A highlighted verse, as `list_highlights` answers

@@ -36,6 +36,8 @@ pub enum Overlay {
     /// ☰ → Export data…'s chooser.
     ExportChoice,
     ExportNotes,
+    /// Check a quotation, from the palette.
+    Quotation,
     /// The keyboard shortcuts sheet.
     Shortcuts,
     Welcome,
@@ -47,13 +49,14 @@ pub enum Overlay {
 
 impl Overlay {
     /// Every overlay.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Import,
         Self::About,
         Self::GoBack,
         Self::NoteEditor,
         Self::ExportChoice,
         Self::ExportNotes,
+        Self::Quotation,
         Self::Shortcuts,
         Self::Welcome,
         Self::Search,
@@ -69,6 +72,7 @@ impl Overlay {
             Self::NoteEditor => "note-overlay",
             Self::ExportChoice => "export-choice-overlay",
             Self::ExportNotes => "export-notes-overlay",
+            Self::Quotation => "quotation-overlay",
             Self::Shortcuts => "shortcuts-overlay",
             Self::Welcome => "welcome-overlay",
             Self::Search => "search-panel",

@@ -448,6 +448,14 @@ pub fn commands(state: &PaletteState) -> Vec<Command> {
         page("copy-chapter-as"),
     );
     add(
+        "check-quotation".into(),
+        "Check a quotation…".into(),
+        "",
+        "verify quote compare paste sermon",
+        None,
+        page("check-quotation"),
+    );
+    add(
         "next-chapter".into(),
         "Next chapter".into(),
         "next-chapter",
@@ -719,9 +727,9 @@ mod tests {
             assert!(list[..i].iter().all(|o| o.id != c.id), "{} twice", c.id);
         }
         // 2 + 3 notes beside the text + 2 layouts + 2 widths + 3 sizes + 2
-        // themes + 3 translations + 2 to compare with + 23 more (one pane:
+        // themes + 3 translations + 2 to compare with + 24 more (one pane:
         // neither Switch pane nor Close the second pane).
-        assert_eq!(list.len(), 42);
+        assert_eq!(list.len(), 43);
         let ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(
             &ids[..9],
@@ -1044,6 +1052,31 @@ mod tests {
         assert_eq!(find(&list, "back").run, page("back"));
         assert_eq!(find(&list, "guide").run, Run::Click("guide-btn"));
         assert_eq!(find(&list, "report-problem").run, page("report-problem"));
+    }
+
+    /// Check a quotation… is found by what a reader would call it, and can
+    /// always run: it needs no selection, and no chapter.
+    #[test]
+    fn check_a_quotation_is_found_by_its_words() {
+        for typed in [
+            "check",
+            "quotation",
+            "verify",
+            "quote",
+            "compare",
+            "paste",
+            "sermon",
+        ] {
+            let found = shown(&Query::parse(typed), commands(&PaletteState::default()));
+            let check = found
+                .iter()
+                .find(|c| c.id == "check-quotation")
+                .unwrap_or_else(|| panic!("{typed}"));
+            assert_eq!(check.label, "Check a quotation…");
+            assert_eq!(check.reason, None);
+            assert_eq!(check.key, "");
+            assert_eq!(check.run, page("check-quotation"));
+        }
     }
 
     /// Export notes… and Export data… keep their labels, words, reasons and
