@@ -59,10 +59,10 @@ where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
   only.
 
   ![The search box as a command palette in the Chi Rho theme, with ">theme" typed: under a Commands heading, the nine theme commands from Theme: Chi Rho, marked "In use", to Theme: Hot Pink, open over John 3 in the KJV, with John's chapters open in the sidebar](screenshots/palette.png)
-- **Check a quotation.** Run **Check a quotation…** from that box, paste a
-  quotation and give its reference and translation. It says whether the
-  words are exactly the passage's, or where they first differ, comparing
-  every letter, space and mark.
+- **Check a quote.** Run **Check a quote…** from that box, paste a
+  quote and give its reference and translation. It says whether it matches
+  the text exactly, or where it first differs, comparing every letter,
+  space and mark.
 - **Select verses.** Click a verse, or Shift-click another to select a
   range, and a card opens under them (or above, near the bottom of the
   window) with **Copy**, **Copy as…**, **★ Bookmark**, **+ Add note** and
