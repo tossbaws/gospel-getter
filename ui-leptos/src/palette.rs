@@ -431,6 +431,15 @@ pub fn commands(state: &PaletteState) -> Vec<Command> {
         state.checking.then_some("Already checking"),
         Run::CheckUpdates,
     );
+    // Before Copy chapter as…, which "quote" finds too: Enter runs the first.
+    add(
+        "check-quotation".into(),
+        "Check a quote…".into(),
+        "",
+        "quotation verify compare paste sermon",
+        None,
+        page("check-quotation"),
+    );
     add(
         "copy-chapter".into(),
         "Copy chapter".into(),
@@ -446,14 +455,6 @@ pub fn commands(state: &PaletteState) -> Vec<Command> {
         "clipboard verse numbers markdown quote plain text",
         (!state.chapter_shown).then_some("No chapter is shown"),
         page("copy-chapter-as"),
-    );
-    add(
-        "check-quotation".into(),
-        "Check a quote…".into(),
-        "",
-        "quotation verify compare paste sermon",
-        None,
-        page("check-quotation"),
     );
     add(
         "next-chapter".into(),
@@ -1052,6 +1053,19 @@ mod tests {
         assert_eq!(find(&list, "back").run, page("back"));
         assert_eq!(find(&list, "guide").run, Run::Click("guide-btn"));
         assert_eq!(find(&list, "report-problem").run, page("report-problem"));
+    }
+
+    /// Enter on "quote" opens Check a quote…, not Copy chapter as…, which has
+    /// the word for its Markdown quote.
+    #[test]
+    fn quote_lists_check_a_quote_first() {
+        let list = commands(&john_3());
+        let found: Vec<&str> = list
+            .iter()
+            .filter(|c| command_matches(c, &words_of("quote")))
+            .map(|c| c.id.as_str())
+            .collect();
+        assert_eq!(found, ["check-quotation", "copy-chapter-as"]);
     }
 
     /// Check a quote… is found by what a reader would call it, and can
