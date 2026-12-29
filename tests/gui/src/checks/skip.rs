@@ -1,4 +1,4 @@
-//! Check 82: Skip to passage (`#skip-to-passage`), by real key presses, on
+//! Check 83: Skip to passage (`#skip-to-passage`), by real key presses, on
 //! Psalm 119 scrolled partway, with the sidebar open:
 //!
 //! - From the start of the page, the first Tab shows the link, on top at the
@@ -53,7 +53,7 @@ const LANDED_JS: &str = "const at = document.activeElement;
         address: String(location.href), steps: history.length };";
 
 impl Run<'_> {
-    /// Check 82.
+    /// Check 83.
     pub(super) async fn skip_to_passage(&mut self) -> Result<String> {
         self.plain_reading().await?;
         let width = self.split_window_width().await?;

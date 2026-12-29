@@ -136,7 +136,7 @@ impl Run<'_> {
     }
 
     /// Closes the search box with Escape, if it's open.
-    async fn close_search(&self) -> Result<()> {
+    pub(super) async fn close_search(&self) -> Result<()> {
         let open = self.search_box().await?;
         if open["open"] == Value::Bool(true) {
             self.ui

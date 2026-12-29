@@ -2722,6 +2722,69 @@ body {
     cursor: not-allowed;
 }
 
+/* Check a quote, from the palette: the note panel's look, with
+   the answer under the fields. */
+.quotation-field {
+    margin-bottom: 0.7rem;
+}
+
+/* The reference and the translation: side by side, or one under the
+   other where the window hasn't room for both. */
+.quotation-row {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 1rem;
+}
+
+.quotation-row .quotation-field {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.quotation-row .export-notes-field,
+.quotation-row .export-notes-select {
+    display: block;
+    width: 100%;
+}
+
+.quotation-verdict {
+    font-weight: bold;
+    margin-bottom: 0.3rem;
+}
+
+.quotation-pieces {
+    margin: 0.5rem 0 0;
+}
+
+/* As pasted: its line breaks and runs of spaces show, and a long run
+   of letters wraps. Short already, so it never scrolls by itself. */
+.quotation-pieces .quotation-piece {
+    max-height: none;
+    margin-bottom: 0.5rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* The character that differs: outlined, so it isn't told by color
+   alone. --text on the tint is AA in every theme (see the palette
+   tests). */
+.quotation-mark {
+    color: var(--text);
+    background: rgba(var(--accent-rgb), 0.18);
+    outline: 2px solid var(--accent);
+    border-radius: var(--radius-s);
+    margin: 0 2px;
+}
+
+/* A name in place of what can't be seen ("space", "end"): in the
+   interface's font and dashed, so it doesn't pass for the text. */
+.quotation-mark.is-named {
+    font-family: var(--font-ui);
+    font-size: 0.8em;
+    outline: 1px dashed var(--accent);
+    padding: 0 0.3em;
+}
+
 .import-confirm:focus-visible,
 .import-panel input:focus-visible,
 .import-panel .reader-mode-btn:focus-visible {

@@ -29,7 +29,8 @@
 //! notes beside the text "Always", outside reading mode, beside a text
 //! that never moves, and S opening and closing split view (69, `beside`);
 //! a long margin note's "more" opening it in place, over the note below it,
-//! with no card, and the Fill width (81, `margin_open`); the
+//! with no card, and the Fill width (81, `margin_open`); a quotation
+//! checked against its passage from the palette (82, `quotation`); the
 //! Library's Notes tab searched (64, `notes`) and a note's Markdown and
 //! references in the card, the Library and the margin, and Copy as
 //! Markdown (66, `notes`); an AI-flagged finding saved by gospel-getter-cli
@@ -39,7 +40,7 @@
 //! `split`), and as tabs on a narrow window and in reading mode, each
 //! keeping its place (76, `split`), and Open beside from a cross-reference
 //! preview, F6 switching panes (78, `split`); Skip to passage, by Tab and
-//! Enter, in one pane and the second of two (82, `skip`);
+//! Enter, in one pane and the second of two (83, `skip`);
 //! the app opened again while it's open,
 //! the second launch handing over and exiting (73, `instance`); and, last,
 //! the plain-text fallback (44, `reader`);
@@ -70,6 +71,7 @@ mod margin_open;
 mod notes;
 mod picker;
 mod place;
+mod quotation;
 mod reader;
 mod search;
 mod skip;
@@ -441,6 +443,7 @@ async fn shipped(
             checked!(KeyCopy, key_copy),
             checked!(KeyHistoryNote, key_history_note),
             checked!(PalettePageCommands, palette_page_commands),
+            checked!(Quotation, check_quotation),
             checked!(SplitPanes, split_panes),
             checked!(SplitTabs, split_tabs),
             checked!(OpenBeside, open_beside),
@@ -607,6 +610,7 @@ async fn shipped(
             )
             .chain(beside::BESIDE_SHOTS)
             .chain(margin_open::MARGIN_OPEN_SHOTS)
+            .chain(quotation::QUOTATION_SHOTS)
             .chain(notes::NOTES_SHOTS)
             // The margin's, only where there's room for it, as check 60's.
             .chain(
