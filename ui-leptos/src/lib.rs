@@ -67,6 +67,8 @@ mod picker_text;
 #[path = "../../shared/preferences.rs"]
 pub mod preferences;
 mod prefs;
+mod quotation;
+mod quotation_text;
 mod reader;
 mod reader_text;
 mod search;
@@ -125,6 +127,7 @@ pub fn start() {
     bridge::export_shortcuts();
     // The overlays' one list, for the tests (`window.gospelGetterOverlays`).
     overlays::export();
+    clicks::offer_skip_link();
     // The rest in a task of its own, so the chapter is shown (painted)
     // before they mount.
     let rest = Closure::once_into_js(mount_the_rest);
@@ -162,6 +165,7 @@ fn mount_the_rest() {
     // the dialogs live as long as the page.
     leptos::mount::mount_to(body.clone(), export_choice::ExportChoice).forget();
     leptos::mount::mount_to(body.clone(), export_notes::ExportNotes).forget();
+    leptos::mount::mount_to(body.clone(), quotation::Quotation).forget();
     leptos::mount::mount_to(body.clone(), shortcuts::Shortcuts).forget();
     leptos::mount::mount_to(body.clone(), welcome::WelcomeCard).forget();
     leptos::mount::mount_to(body.clone(), import_preview::ImportDialog).forget();

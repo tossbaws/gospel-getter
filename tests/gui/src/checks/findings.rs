@@ -77,7 +77,7 @@ const EDITOR_JS: &str = "const overlay = document.getElementById('note-overlay')
 
 impl Run<'_> {
     /// One IPC call through the page, and its answer.
-    async fn ipc(&self, what: &str, cmd: &str, args: Value) -> Result<Value> {
+    pub(super) async fn ipc(&self, what: &str, cmd: &str, args: Value) -> Result<Value> {
         self.ui.js(IPC_JS, vec![json!(cmd), args]).await?;
         let seen = self.ui.wait(what, IPC_DONE_JS).await?;
         if let Some(error) = seen["error"].as_str() {

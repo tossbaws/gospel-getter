@@ -59,6 +59,10 @@ where it is, never a rewording. See [Use with AI agents](#use-with-ai-agents).
   only.
 
   ![The search box as a command palette in the Chi Rho theme, with ">theme" typed: under a Commands heading, the nine theme commands from Theme: Chi Rho, marked "In use", to Theme: Hot Pink, open over John 3 in the KJV, with John's chapters open in the sidebar](screenshots/palette.png)
+- **Check a quote.** Run **Check a quote…** from that box, paste a
+  quote and give its reference and translation. It says whether it matches
+  the text exactly, or where it first differs, comparing every letter,
+  space and mark.
 - **Select verses.** Click a verse, or Shift-click another to select a
   range, and a card opens under them (or above, near the bottom of the
   window) with **Copy**, **Copy as…**, **★ Bookmark**, **+ Add note** and
@@ -302,6 +306,9 @@ in the text, and the Library (Ctrl+B) lists each one with a preview.
 ![Psalm 23 in the KJV with verses 1 to 4 starred in the Chi Rho theme, ending with a button back to Psalm 22, the keys hint, Copy chapter… and the collapsed Footnotes and Cross references, and the Library panel open on its Bookmarks tab, beside the Highlights and Notes tabs, listing Psalms 23:1–4, Romans 8:28 and John 3:16](screenshots/bookmarks.png)
 
 ## Keyboard
+
+The first Tab on the page shows **Skip to passage**: Enter moves focus past
+the bar and the book list, to the first verse in view.
 
 `?`, or **Keyboard shortcuts** in the ☰ menu, lists every key in the app.
 The main ones:

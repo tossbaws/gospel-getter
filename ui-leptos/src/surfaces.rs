@@ -219,6 +219,13 @@ const ROW_MARKS: &str = ".reading-row .chapter-heading, .reading-row .chapter-he
      .reading-row .edge-card-title, .reading-row .edge-card-detail, \
      .reading-row .verse[data-verse], .reading-row .compare-gap";
 
+/// The heading of the chapter being read.
+const HEADING: &str = ".chapter-main .chapter-heading";
+
+/// What follows the chapter's verses: its end's buttons, Copy chapter…
+/// and its lists.
+const AFTER_THE_VERSES: &str = ".chapter-main > .chapter-end, .chapter-main > .chapter-end ~ *";
+
 /// The marks a reading place can be in `pane`, in order.
 fn place_marks(pane: PaneId) -> Vec<HtmlElement> {
     pane.query_all(PLACE_MARKS)
@@ -274,24 +281,59 @@ struct PaintedLayout {
 /// The reader's place in `pane` as it's laid out now, if anything of the
 /// chapter reaches below the bar.
 fn reading_place(pane: PaneId) -> Option<Place> {
-    let bar_bottom = pane.scroller().view()?.top;
-    let marks = place_marks(pane);
+    let bar = pane.scroller().view()?.top;
+    let (mark, top) = first_reaching_below(bar, place_marks(pane))?;
+    Some(Place {
+        pane,
+        mark,
+        top,
+        bar,
+    })
+}
+
+/// The first of `marks` that reaches below `bar` on screen, and its top
+/// there.
+fn first_reaching_below(bar: f64, mut marks: Vec<HtmlElement>) -> Option<(HtmlElement, f64)> {
     // Each mark's box is read once, up to the one kept.
     let mut top = 0.0;
     let index = text::first_below(
-        bar_bottom,
+        bar,
         marks.iter().map(|mark| {
             let rect = mark.get_bounding_client_rect();
             top = rect.top();
             rect.bottom()
         }),
     )?;
-    Some(Place {
-        pane,
-        mark: marks[index].clone(),
-        top,
-        bar: bar_bottom,
-    })
+    Some((marks.swap_remove(index), top))
+}
+
+/// How much of a verse has to show for Skip to passage to land on it, in
+/// px: less is only the space under its last line, and focus there would
+/// look like the bar's own edge, or Compare's column heading's.
+const SHOWS: f64 = 8.0;
+
+/// Where Skip to passage puts focus in `pane`: its reading place
+/// ([`reading_place`]), if [`SHOWS`] of it does, but in Compare a verse of
+/// `code`'s column, below the column headings too, which stick under the
+/// bar and would cover it. Past the last verse, it's the block of the
+/// chapter's end in view there, as focus on a verse would be out of sight;
+/// with nothing of the chapter in view (beside a longer neighbor), its
+/// heading. None with no chapter drawn.
+pub fn landing(pane: PaneId, code: &str) -> Option<HtmlElement> {
+    let bar = pane.scroller().view()?.top;
+    let first = |selector: &str, bar: f64| {
+        first_reaching_below(bar + SHOWS, pane.query_all(selector)).map(|(mark, _)| mark)
+    };
+    let below_heads = pane
+        .query(".chapter-main .compare-head")
+        .map_or(bar, |head| {
+            bar.max(head.get_bounding_client_rect().bottom())
+        });
+    let verses = format!(r#".chapter-main .verse[data-translation="{code}"]"#);
+    first(HEADING, bar)
+        .or_else(|| first(&verses, below_heads))
+        .or_else(|| first(AFTER_THE_VERSES, bar))
+        .or_else(|| pane.query(HEADING))
 }
 
 /// Notes each pane as painted ([`PaintedLayout`]), in the animation frame

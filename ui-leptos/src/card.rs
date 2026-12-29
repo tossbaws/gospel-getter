@@ -2606,6 +2606,19 @@ pub fn facts() -> Facts {
     })
 }
 
+/// The selected verses' reference ("John 3:16–18"), if any are selected.
+pub fn selected_reference() -> Option<String> {
+    with(|s| {
+        let (chapter, selection) = (s.here().chapter.as_ref()?, s.selection.as_ref()?);
+        Some(text::reference(
+            &chapter.book_name,
+            chapter.chapter,
+            selection.start,
+            selection.end,
+        ))
+    })
+}
+
 fn has_selection() -> bool {
     with(|s| s.selection.is_some())
 }

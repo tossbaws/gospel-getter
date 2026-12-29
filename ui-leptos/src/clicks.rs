@@ -1,15 +1,15 @@
 //! The page's one click dispatcher, on the body: a click away closes the
-//! search box; the header, the picker, the Library, the dialogs and the
-//! toast are left to their own; the selection card's controls, Copy as…
-//! and Copy chapter… are the card's (`card::ask`, within the click: copying
-//! needs that), and any other click closes Copy as…; the reader's own
-//! controls in the pane are left to the reader (`reader`, whose listener on
-//! the body runs after this); clicking a verse selects it (Shift-click, a
-//! range), a footnote marker selects its verse, and anything else is a
-//! click away from the selection. And the Shift `mousedown` that keeps a
-//! Shift-click on a verse from extending the browser's own text selection,
-//! and makes its click a Shift-click even if Shift is let go before the
-//! button comes up.
+//! search box; Skip to passage moves focus to the passage; the header, the
+//! picker, the Library, the dialogs and the toast are left to their own;
+//! the selection card's controls, Copy as… and Copy chapter… are the
+//! card's (`card::ask`, within the click: copying needs that), and any
+//! other click closes Copy as…; the reader's own controls in the pane are
+//! left to the reader (`reader`, whose listener on the body runs after
+//! this); clicking a verse selects it (Shift-click, a range), a footnote
+//! marker selects its verse, and anything else is a click away from the
+//! selection. And the Shift `mousedown` that keeps a Shift-click on a verse
+//! from extending the browser's own text selection, and makes its click a
+//! Shift-click even if Shift is let go before the button comes up.
 //!
 //! Its listeners are registered before any piece's (`page::mount`).
 
@@ -27,6 +27,7 @@ use crate::keyboard::SELECTABLE;
 use crate::page;
 use crate::pane;
 use crate::reader::{self, Request};
+use crate::surfaces;
 
 /// Everything a click on which is never navigation, nor a click away from
 /// a verse selection, besides the overlays (`overlays::holds`): the top bar
@@ -108,6 +109,29 @@ fn open_beside(beside: &Element) {
     });
 }
 
+/// The page's first Tab stop, `ui/index.html`'s.
+const SKIP_LINK: &str = "skip-to-passage";
+
+/// Skip to passage: focus goes to the active pane's reading place
+/// ([`surfaces::landing`]), and nothing else changes: nothing scrolls, and
+/// a selection stays. With no chapter to go to, focus stays on the link.
+fn skip_to_passage() {
+    let Some(chapter) = card::facts().chapter else {
+        return;
+    };
+    if let Some(passage) = surfaces::landing(pane::active(), &chapter.translation_code) {
+        let _ = passage.set_attribute("tabindex", "-1");
+        dom::focus(&passage);
+    }
+}
+
+/// Offers Skip to passage, once the pieces it needs have mounted.
+pub fn offer_skip_link() {
+    if let Some(link) = dom::by_id(SKIP_LINK) {
+        link.set_hidden(false);
+    }
+}
+
 thread_local! {
     /// Shift was held when the last mouse button went down.
     static PRESSED_WITH_SHIFT: Cell<bool> = const { Cell::new(false) };
@@ -138,6 +162,12 @@ fn on_click(event: &MouseEvent) {
     // A click anywhere outside the search panel closes it.
     if page::search_shown() && closest(&target, "#search-panel, #search-toggle").is_none() {
         page::set_search_open(false);
+    }
+    if target.id() == SKIP_LINK {
+        // Its address, `#reading-pane`, would be a step in the page's own
+        // history.
+        event.prevent_default();
+        return skip_to_passage();
     }
     if closest(&target, NOT_THE_READERS).is_some() || crate::overlays::holds(&target) {
         return;

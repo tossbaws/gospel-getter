@@ -115,6 +115,7 @@ pub fn invoke_handler<R: tauri::Runtime>()
         commands::save_reading_position,
         commands::get_passage,
         commands::get_copy_text,
+        commands::check_quotation,
         commands::list_bookmarks,
         commands::add_bookmark,
         commands::remove_bookmark,
@@ -595,6 +596,19 @@ mod ipc_tests {
         )
         .unwrap();
         assert_eq!(chapter["reference"], "Psalms 23");
+
+        let checked = invoke(
+            &webview,
+            "check_quotation",
+            json!({
+                "quotation": bundled("web")[42].chapters[2][15],
+                "reference": "john 3:16",
+                "translationCode": "web",
+            }),
+        )
+        .unwrap();
+        assert_eq!(checked["kind"], "exact");
+        assert_eq!(checked["passage"]["reference"], "John 3:16");
 
         let id = invoke(
             &webview,
