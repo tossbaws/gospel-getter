@@ -471,6 +471,35 @@ body {
     padding: 2.5rem 1.5rem 6rem;
 }
 
+/* Skip to passage, the page's first Tab stop: over the top bar's
+   left while it has focus, and unseen otherwise. Clipped, not
+   moved or display: none, so Tab still reaches it and focus finds
+   it where it shows, with nothing to scroll to; clipped, it takes
+   no clicks from the bar either. */
+.skip-link {
+    position: fixed;
+    top: 0.5rem;
+    left: 1rem;
+    z-index: 21;
+    height: 2.4rem;
+    padding: 0 0.9rem;
+    border-radius: var(--radius-m);
+    background: var(--option-bg);
+    color: var(--accent);
+    font-size: 0.95rem;
+    line-height: 2.4rem;
+    white-space: nowrap;
+}
+
+.skip-link:not(:focus) {
+    clip-path: inset(50%);
+}
+
+.skip-link:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 0;
+}
+
 /* The top bar: the translation, Aa, Library, search and the ☰ menu
    on the right, over an opaque --bar-bg the page scrolls beneath
    (the content is offset below it, on screen only). In reading
@@ -4260,6 +4289,14 @@ body {
     position: relative;
 }
 
+/* Where Skip to passage puts focus (surfaces.rs's landing: a verse,
+   or a block of the chapter), and a verse the card gives it back to. */
+.chapter-main .verse:focus-visible,
+.chapter-main > :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
 /* Every verse of the chapter being read is selectable (click, then
    Shift-click to extend). The faded neighbors aren't: they stay
    plain text. */
@@ -5363,6 +5400,7 @@ body {
         --reading-leading: 1.7 !important;
     }
 
+    .skip-link,
     .top-bar,
     .history-nav,
     .bar-divider,

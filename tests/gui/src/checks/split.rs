@@ -86,8 +86,8 @@ use thirtyfour::prelude::*;
 use super::Run;
 
 /// Psalms, by the id the backend gives it, and its longest chapter.
-const PSALMS: u32 = 19;
-const PSALM: u32 = 119;
+pub(super) const PSALMS: u32 = 19;
+pub(super) const PSALM: u32 = 119;
 
 /// The window width the 1200 px crossing goes to and back from (the
 /// panes' bars still shown, at 900 px and up).
@@ -172,13 +172,13 @@ impl Run<'_> {
     }
 
     /// The window's width now.
-    async fn split_window_width(&self) -> Result<u32> {
+    pub(super) async fn split_window_width(&self) -> Result<u32> {
         let rect = self.ui.driver().get_window_rect().await?;
         Ok(rect.width as u32)
     }
 
     /// The panes' places now ([`PANES_JS`]).
-    async fn panes(&self) -> Result<Value> {
+    pub(super) async fn panes(&self) -> Result<Value> {
         self.ui.js(PANES_JS, Vec::new()).await
     }
 
@@ -917,7 +917,7 @@ impl Run<'_> {
     /// Puts things back whatever happened: reading mode off, one pane,
     /// nothing selected, the window `width` wide, and the first pane on the
     /// chapter it had (`was`).
-    async fn split_clean_up(&mut self, width: u32, was: &Value) -> Result<()> {
+    pub(super) async fn split_clean_up(&mut self, width: u32, was: &Value) -> Result<()> {
         let ui = &self.ui;
         ui.js(
             "if (document.documentElement.dataset.readerMode === 'on') document.getElementById('reader-exit').click();

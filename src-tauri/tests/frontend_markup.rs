@@ -202,6 +202,7 @@ fn print_stylesheet_hides_chrome_but_not_reading_content() {
         "print stylesheet should actually hide the page chrome it targets"
     );
     for chrome_selector in [
+        ".skip-link",
         ".top-bar",
         ".popover",
         ".library-panel",
@@ -4084,6 +4085,54 @@ fn the_chapter_end_uses_tested_theme_colors() {
     assert_eq!(hint_below_aa, ["beast-slayer on #6b3a1f: 4.00"]);
 }
 
+/// Skip to passage and the focus it leaves on the text are drawn from
+/// theme tokens tested on the grounds they're on: the link's words and ring
+/// in `--accent` on its own opaque `--option-bg`, the ring over the bar or,
+/// in reading mode, over the page (`CONTRAST_PAIRS`, and
+/// `reading_text_is_aa_on_every_ground_it_sits_on`, as the landing's ring).
+#[test]
+fn skip_to_passage_uses_tested_theme_colors() {
+    let rules = rules();
+    for (selector, declarations) in [
+        (
+            ".skip-link",
+            &["color: var(--accent)", "background: var(--option-bg)"][..],
+        ),
+        (
+            ".skip-link:focus",
+            &["outline: 2px solid var(--accent)"][..],
+        ),
+        (
+            ".chapter-main .verse:focus-visible,\n.chapter-main > :focus-visible",
+            &["outline: 2px solid var(--accent)"][..],
+        ),
+    ] {
+        let rule = screen_rule(&rules, selector);
+        for declaration in declarations {
+            assert!(rule.body.contains(declaration), "{selector}: {declaration}");
+        }
+    }
+    for (theme, props) in theme_palettes(&rules) {
+        let (accent, under) = (
+            property(&props, "--accent"),
+            property(&props, "--option-bg"),
+        );
+        let words = contrast_ratio(accent, under);
+        assert!(words >= 4.5, "theme `{theme}`: the link is {words:.2}:1");
+        for ground in reading_grounds(&props)
+            .iter()
+            .map(String::as_str)
+            .chain([property(&props, "--bar-bg")])
+        {
+            let ring = contrast_ratio(accent, ground);
+            assert!(
+                ring >= 3.0,
+                "theme `{theme}`: a ring on {ground} is {ring:.2}:1"
+            );
+        }
+    }
+}
+
 /// Selecting verses opens one card that floats over the text (absolutely
 /// placed in the reading column, which is its containing block), so the
 /// chapter never reflows: everything about a selection is in it, in order
@@ -5314,7 +5363,7 @@ fn every_link_out_of_the_app_is_opened_by_the_backend() {
                 .map(|(at, _)| &source[at..at + source[at..].find('>').unwrap()]),
         );
     }
-    assert_eq!(anchors.len(), 8, "{anchors:#?}");
+    assert_eq!(anchors.len(), 9, "{anchors:#?}");
     for anchor in anchors {
         assert!(
             anchor.contains("id=\"release-notes-link\"")
@@ -5323,13 +5372,16 @@ fn every_link_out_of_the_app_is_opened_by_the_backend() {
                 || anchor.contains(r#"id="ai-setup-link""#)
                 || anchor.contains("class=\"credit-link\" data-link=")
                 || anchor.contains(r#"class=\"note-web-link\" href=\"{address}\""#)
-                || anchor.contains(r##"class=\"note-ref-link\" href=\"#\""##),
+                || anchor.contains(r##"class=\"note-ref-link\" href=\"#\""##)
+                || anchor.contains(r##"id="skip-to-passage""##),
             "{anchor}"
         );
     }
     // That each one's click goes to the backend (or, a note's reference, to
-    // its passage) is note-markdown.test.mjs's, app-version.test.mjs's,
-    // ai-findings.test.mjs's and credit-links.test.mjs's.
+    // its passage, and Skip to passage's, to the one on screen) is
+    // note-markdown.test.mjs's, app-version.test.mjs's,
+    // ai-findings.test.mjs's, credit-links.test.mjs's and
+    // skip-to-passage.test.mjs's.
 }
 
 /// A Check now that times out says what the backend says when GitHub

@@ -307,6 +307,9 @@ in the text, and the Library (Ctrl+B) lists each one with a preview.
 
 ## Keyboard
 
+The first Tab on the page shows **Skip to passage**: Enter moves focus past
+the bar and the book list, to the first verse in view.
+
 `?`, or **Keyboard shortcuts** in the ☰ menu, lists every key in the app.
 The main ones:
 
