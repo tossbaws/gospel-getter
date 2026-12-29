@@ -6,10 +6,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [2.41.0] - 2027-01-01
 
-Search starts with the book you're reading, and drafts of unsaved notes
-are listed in the Library.
+Check a quote against the Bible's text, search starting with the book
+you're reading, and find drafts of unsaved notes in the Library.
 
 ### Added
+- **Check a quote…**, in the search box's commands, says whether a quote
+  matches a passage exactly. Paste the quote and give its reference and
+  translation: every letter, space and mark is compared. If it differs,
+  the first difference is highlighted in your quote and in the
+  translation, and a button opens the passage. It works offline, and your
+  quote isn't kept.
 - **Notes** in the Library lists the drafts of unsaved notes kept on this
   computer, above your notes, when there are any. Each shows its passage,
   whether it's a new note or changes to a saved one, how long ago you
@@ -18,6 +24,10 @@ are listed in the Library.
   with **Undo**. The tab's search box looks through your drafts too.
   Drafts are kept as before: for 30 days, the newest 20, and not in
   backups.
+- **Skip to passage**, for reading with the keyboard: press Tab when the
+  app opens and it shows at the top left. Enter then moves focus past the
+  top bar and the book list, to the first verse in view. With two passages
+  open, it goes to the active one.
 
 ### Changed
 - A word search shows verses from the book you're reading first, in a
