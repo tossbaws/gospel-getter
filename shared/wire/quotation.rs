@@ -1,7 +1,7 @@
-//! Check a quotation's answer (`commands::quotation`): what the page needs to
+//! Check a quote's answer (`commands::quotation`): what the page needs to
 //! say how a pasted text stands to one passage. The backend decides it all,
 //! down to where the shown pieces are cut, since it counts characters; the
-//! page only puts it in sentences (`ui-leptos`'s `quotation_text`).
+//! page only puts it in words (`ui-leptos`'s `quotation_text`).
 
 use serde::{Deserialize, Serialize};
 
@@ -43,8 +43,6 @@ pub struct CheckedPassageDto {
     /// "John 3:16–18".
     pub reference: String,
     pub translation_code: String,
-    /// Its real text, as Copy gives it, its verses joined by one space.
-    pub text: String,
     /// Which of its verses this translation doesn't number, when any.
     pub notice: Option<String>,
 }
@@ -63,8 +61,8 @@ pub struct QuotationDifferenceDto {
     pub actual: ExcerptDto,
 }
 
-/// What the difference is. Each `String` is what a character is called in a
-/// sentence, with its article where it takes one: "a comma", "“o”".
+/// What the difference is. Each `String` is what a character is called:
+/// "comma", "“o”".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -74,15 +72,13 @@ pub struct QuotationDifferenceDto {
 pub enum HowItDiffersDto {
     /// The quotation begins with a quotation mark, and the text there doesn't.
     OpeningMark,
-    /// Two characters that only look alike.
-    LookAlike { quoted: String, actual: String },
     /// The text ends, and the quotation goes on.
     TextEnds,
     /// The quotation has whitespace the text doesn't, and is right after it.
     ExtraSpace { space: String },
     /// The text has whitespace the quotation doesn't, and agrees after it.
     MissingSpace { space: String },
-    /// One character for another.
+    /// One character for another, look-alikes included.
     Characters { quoted: String, actual: String },
 }
 
@@ -96,7 +92,7 @@ pub struct ExcerptDto {
     pub before: String,
     /// The character that differs, to be marked; empty where the text ends.
     pub at: String,
-    /// What `at` is called ("a space"), when it would leave nothing to see.
+    /// What `at` is called ("space"), when it would leave nothing to see.
     pub unseen: Option<String>,
     pub after: String,
     /// There's more text after `after`.
@@ -116,7 +112,6 @@ mod tests {
             verse_end: Some(16),
             reference: "John 3:16".into(),
             translation_code: "web".into(),
-            text: "one two".into(),
             notice: None,
         }
     }
@@ -143,7 +138,7 @@ mod tests {
     fn a_match() {
         pin(
             &QuotationDto::Exact { passage: passage() },
-            r#"{"kind":"exact","passage":{"bookId":43,"chapter":3,"verseStart":16,"verseEnd":16,"reference":"John 3:16","translationCode":"web","text":"one two","notice":null}}"#,
+            r#"{"kind":"exact","passage":{"bookId":43,"chapter":3,"verseStart":16,"verseEnd":16,"reference":"John 3:16","translationCode":"web","notice":null}}"#,
         );
         let chapter = CheckedPassageDto {
             verse_start: None,
@@ -154,7 +149,7 @@ mod tests {
         };
         pin(
             &QuotationDto::ExactPart { passage: chapter },
-            r#"{"kind":"exactPart","passage":{"bookId":43,"chapter":3,"verseStart":null,"verseEnd":null,"reference":"John 3","translationCode":"web","text":"one two","notice":"In John 3, verse 2 isn't numbered."}}"#,
+            r#"{"kind":"exactPart","passage":{"bookId":43,"chapter":3,"verseStart":null,"verseEnd":null,"reference":"John 3","translationCode":"web","notice":"In John 3, verse 2 isn't numbered."}}"#,
         );
     }
 
@@ -165,12 +160,12 @@ mod tests {
                 position: 4,
                 word: 1,
                 how: HowItDiffersDto::ExtraSpace {
-                    space: "a space".into(),
+                    space: "space".into(),
                 },
                 quoted: ExcerptDto {
                     before: "one".into(),
                     at: " ".into(),
-                    unseen: Some("a space".into()),
+                    unseen: Some("space".into()),
                     after: " two".into(),
                     ..ExcerptDto::default()
                 },
@@ -183,7 +178,7 @@ mod tests {
                     goes_on: true,
                 },
             },
-            r#"{"position":4,"word":1,"how":{"kind":"extraSpace","space":"a space"},"quoted":{"startsInside":false,"before":"one","at":" ","unseen":"a space","after":" two","goesOn":false},"actual":{"startsInside":true,"before":"one","at":"t","unseen":null,"after":"wo","goesOn":true}}"#,
+            r#"{"position":4,"word":1,"how":{"kind":"extraSpace","space":"space"},"quoted":{"startsInside":false,"before":"one","at":" ","unseen":"space","after":" two","goesOn":false},"actual":{"startsInside":true,"before":"one","at":"t","unseen":null,"after":"wo","goesOn":true}}"#,
         );
     }
 
@@ -193,30 +188,16 @@ mod tests {
         pin(&HowItDiffersDto::TextEnds, r#"{"kind":"textEnds"}"#);
         pin(
             &HowItDiffersDto::MissingSpace {
-                space: "a space".into(),
+                space: "space".into(),
             },
-            r#"{"kind":"missingSpace","space":"a space"}"#,
+            r#"{"kind":"missingSpace","space":"space"}"#,
         );
-        for (how, kind) in [
-            (
-                HowItDiffersDto::LookAlike {
-                    quoted: "a hyphen".into(),
-                    actual: "an em dash".into(),
-                },
-                "lookAlike",
-            ),
-            (
-                HowItDiffersDto::Characters {
-                    quoted: "a hyphen".into(),
-                    actual: "an em dash".into(),
-                },
-                "characters",
-            ),
-        ] {
-            pin(
-                &how,
-                &format!(r#"{{"kind":"{kind}","quoted":"a hyphen","actual":"an em dash"}}"#),
-            );
-        }
+        pin(
+            &HowItDiffersDto::Characters {
+                quoted: "hyphen".into(),
+                actual: "em dash".into(),
+            },
+            r#"{"kind":"characters","quoted":"hyphen","actual":"em dash"}"#,
+        );
     }
 }

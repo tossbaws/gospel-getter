@@ -1,4 +1,4 @@
-//! Check 82: Check a quotation, from the palette: ">check a quotation" and
+//! Check 82: Check a quote, from the palette: ">check a quote" and
 //! Enter opens the dialog with focus in it. Romans 5:8 as the backend has it,
 //! typed, is exactly the passage; with words added after it, it differs, and
 //! where is said and marked. The button then opens the passage, its verse
@@ -30,7 +30,7 @@ const DIALOG_JS: &str = "const text = (id) => { const el = document.getElementBy
     return { open: !!overlay && visible(overlay), focus: describe(document.activeElement),
              verdict: text('quotation-verdict'), what: text('quotation-what'),
              yours: mark('quotation-yours'), theirs: mark('quotation-theirs'),
-             passage: text('quotation-passage'), refused: text('quotation-input-error') + text('quotation-reference-error'),
+             refused: text('quotation-input-error') + text('quotation-reference-error'),
              failed: text('quotation-failure'), button: button && !button.hidden ? button.textContent : null };";
 
 impl Run<'_> {
@@ -85,10 +85,10 @@ impl Run<'_> {
             .to_owned();
 
         self.open_search_by_key().await?;
-        self.type_in_box(">check a quotation").await?;
+        self.type_in_box(">check a quote").await?;
         self.ui
             .wait(
-                "Check a quotation… to be the active command",
+                "Check a quote… to be the active command",
                 "const input = document.getElementById('search-input');
                  const active = document.getElementById(input.getAttribute('aria-activedescendant'));
                  return [!!active && active.dataset.command === 'check-quotation', active && active.textContent];",
@@ -98,7 +98,7 @@ impl Run<'_> {
             .press("press Enter (open the dialog)", Key::Enter)
             .await?;
         self.quotation_is(
-            "the dialog to open, focus in its quotation",
+            "the dialog to open, focus in its quote",
             "seen.open && seen.focus === '#quotation-input' && seen.button === null",
         )
         .await?;
@@ -116,8 +116,7 @@ impl Run<'_> {
             )
             .await?;
         ensure!(
-            exact["verdict"] == format!("This is exactly {REFERENCE} in the {name}.")
-                && exact["passage"] == verse.as_str()
+            exact["verdict"] == format!("Exact: {REFERENCE}, {name}")
                 && exact["button"] == format!("Open {REFERENCE}"),
             "the verse isn't said to be exact: {exact}"
         );
@@ -142,11 +141,9 @@ impl Run<'_> {
         ensure!(
             differs["verdict"]
                 .as_str()
-                .is_some_and(|said| said.starts_with(&format!(
-                    "This differs from {REFERENCE} in the {name} at word "
-                )))
-                && differs["what"]
-                    == format!("{REFERENCE} ends there in the {name}, and your quotation goes on.")
+                .is_some_and(|said| said.starts_with("Differs at word ")
+                    && said.ends_with(&format!(": {REFERENCE}, {name}")))
+                && differs["what"] == "Runs past the end of the passage"
                 && differs["yours"] == "space"
                 && differs["theirs"] == "end",
             "the difference isn't said and marked: {differs}"

@@ -1182,7 +1182,7 @@ fn the_phrases_start_with_the_quotes_first_words() {
     assert_eq!(many.last().expect("a phrase").len(), 3);
 }
 
-/// The app's Check a quotation is held to these same cases
+/// The app's Check a quote is held to these same cases
 /// (`it_answers_as_verify_quote_does`), so the two answer alike.
 #[tokio::test]
 async fn the_cases_the_app_is_held_to() {

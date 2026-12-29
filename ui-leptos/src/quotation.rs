@@ -1,8 +1,8 @@
-//! Check a quotation: whether a pasted text is, character for character, in
+//! Check a quote: whether a pasted text is, character for character, in
 //! one passage of one translation. Opened from the command palette alone. The
 //! backend compares (`check_quotation`) and says what it found; this shows it,
-//! in `quotation_text`'s words, with the passage's real text and a button that
-//! opens it in the reader.
+//! in `quotation_text`'s words, with a button that opens the passage in the
+//! reader, which is where its whole text is.
 //!
 //! An answer belongs to the fields it was asked for: changing any of them
 //! clears it, and one still on its way then, or once the dialog has closed, is
@@ -187,7 +187,7 @@ impl Dialog {
                     }
                 },
                 Err(e) => {
-                    ipc::log_error("Checking a quotation failed", &e);
+                    ipc::log_error("Checking a quote failed", &e);
                     self.failure.set(ipc::error_text(&e));
                     self.reveal_answer().await;
                 }
@@ -272,8 +272,7 @@ impl Dialog {
             }
             "Tab" => {
                 if let Some(panel) = self.panel.get_untracked() {
-                    let stops =
-                        dom::focusable(&panel, "textarea, input, select, button, [tabindex=\"0\"]");
+                    let stops = dom::focusable(&panel, "textarea, input, select, button");
                     dom::trap_tab(event, &panel, &stops);
                 }
             }
@@ -335,17 +334,17 @@ fn piece(id: &'static str, label: String, excerpt: &Excerpt) -> impl IntoView + 
     }
 }
 
-/// What was found: the sentences, the pieces and any notice.
+/// What was found: the answer, what differs, the pieces and any notice.
 fn answer_view(answer: &Answer) -> Option<impl IntoView + use<>> {
     let passage = text::passage(answer)?;
     let differs = text::difference(answer).map(|difference| {
         view! {
-            <p id="quotation-what">{text::what_differs(passage, difference)}</p>
+            <p id="quotation-what">{text::what_differs(difference)}</p>
             <dl class="quotation-pieces">
                 {piece("quotation-yours", text::YOURS.to_string(), &difference.quoted)}
                 {piece(
                     "quotation-theirs",
-                    text::the_text(&passage.translation_code),
+                    text::code(passage),
                     &difference.actual,
                 )}
             </dl>
@@ -362,7 +361,7 @@ fn answer_view(answer: &Answer) -> Option<impl IntoView + use<>> {
     })
 }
 
-/// The Check a quotation dialog, mounted once, hidden until it's asked for.
+/// The Check a quote dialog, mounted once, hidden until it's asked for.
 #[component]
 pub fn Quotation() -> impl IntoView {
     let dialog = Dialog::new();
@@ -384,25 +383,6 @@ pub fn Quotation() -> impl IntoView {
                     }
                 })
                 .collect_view()
-        })
-    };
-    let passage_text = move || {
-        dialog.passage().map(|passage| {
-            view! {
-                <h3 id="quotation-passage-title" class="note-label quotation-passage-title">
-                    {text::passage_heading(&passage)}
-                </h3>
-                // It scrolls when it's a long passage, so the keyboard has to
-                // be able to reach it.
-                <blockquote
-                    id="quotation-passage"
-                    class="note-passage"
-                    tabindex="0"
-                    aria-labelledby="quotation-passage-title"
-                >
-                    {passage.text}
-                </blockquote>
-            }
         })
     };
     let open_label = move || {
@@ -439,7 +419,7 @@ pub fn Quotation() -> impl IntoView {
                 <div class="modal-body" node_ref=dialog.body>
                     <h2 id="quotation-title" class="note-title">{text::TITLE}</h2>
                     <div class="quotation-field">
-                        <label class="note-label" for="quotation-input">{text::QUOTATION}</label>
+                        <label class="note-label" for="quotation-input">{text::QUOTE}</label>
                         // No maxlength: it would cut a long paste short
                         // without a word, and the rest could then match.
                         <textarea
@@ -461,41 +441,43 @@ pub fn Quotation() -> impl IntoView {
                             {move || dialog.refusal_of(Field::Quotation)}
                         </p>
                     </div>
-                    <div class="quotation-field">
-                        <label class="note-label" for="quotation-reference">{text::REFERENCE}</label>
-                        <input
-                            type="text"
-                            id="quotation-reference"
-                            class="export-notes-field"
-                            spellcheck="false"
-                            autocomplete="off"
-                            aria-describedby="quotation-reference-error"
-                            aria-invalid=move || dialog.invalid(Field::Reference)
-                            node_ref=dialog.reference_box
-                            prop:value=move || dialog.reference.get()
-                            on:input=move |ev| {
-                                dialog.changed();
-                                dialog.reference.set(event_target_value(&ev));
-                            }
-                        />
-                        <p id="quotation-reference-error" class="note-error" role="alert">
-                            {move || dialog.refusal_of(Field::Reference)}
-                        </p>
-                    </div>
-                    <div class="quotation-field">
-                        <label class="note-label" for="quotation-translation">
-                            {text::TRANSLATION}
-                        </label>
-                        <select
-                            id="quotation-translation"
-                            class="export-notes-select"
-                            on:change=move |ev| {
-                                dialog.changed();
-                                dialog.translation.set(event_target_value(&ev));
-                            }
-                        >
-                            {options}
-                        </select>
+                    <div class="quotation-row">
+                        <div class="quotation-field">
+                            <label class="note-label" for="quotation-reference">{text::REFERENCE}</label>
+                            <input
+                                type="text"
+                                id="quotation-reference"
+                                class="export-notes-field"
+                                spellcheck="false"
+                                autocomplete="off"
+                                aria-describedby="quotation-reference-error"
+                                aria-invalid=move || dialog.invalid(Field::Reference)
+                                node_ref=dialog.reference_box
+                                prop:value=move || dialog.reference.get()
+                                on:input=move |ev| {
+                                    dialog.changed();
+                                    dialog.reference.set(event_target_value(&ev));
+                                }
+                            />
+                            <p id="quotation-reference-error" class="note-error" role="alert">
+                                {move || dialog.refusal_of(Field::Reference)}
+                            </p>
+                        </div>
+                        <div class="quotation-field">
+                            <label class="note-label" for="quotation-translation">
+                                {text::TRANSLATION}
+                            </label>
+                            <select
+                                id="quotation-translation"
+                                class="export-notes-select"
+                                on:change=move |ev| {
+                                    dialog.changed();
+                                    dialog.translation.set(event_target_value(&ev));
+                                }
+                            >
+                                {options}
+                            </select>
+                        </div>
                     </div>
                     <div node_ref=dialog.answer_box>
                         <div id="quotation-answer" aria-live="polite" aria-atomic="true">
@@ -505,7 +487,6 @@ pub fn Quotation() -> impl IntoView {
                             {move || dialog.failure.get()}
                         </p>
                     </div>
-                    {passage_text}
                 </div>
                 <div class="modal-buttons">
                     <button

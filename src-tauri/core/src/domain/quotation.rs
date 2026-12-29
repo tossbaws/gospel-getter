@@ -1,6 +1,6 @@
 //! Whether a quotation is, character for character, in a passage's real text,
 //! and if it isn't, where it first departs from it: the one comparison behind
-//! `gospel-getter-cli`'s `verify_quote` and the app's Check a quotation.
+//! `gospel-getter-cli`'s `verify_quote` and the app's Check a quote.
 //!
 //! The real text is the clean text the app's Copy gives (`Verse::shown`), a
 //! passage's verses joined by one space ([`JoinedVerses`]). Nothing here edits
@@ -280,7 +280,7 @@ fn difference_at(quote: &[char], text: &[char], start: usize, common: usize) -> 
     }
 }
 
-/// [`first_difference`], as the app's Check a quotation shows it: the same
+/// [`first_difference`], as the app's Check a quote shows it: the same
 /// position and the same pieces of the two texts, with a little of what comes
 /// before them, and what the difference is.
 pub fn shown_difference(quote: &str, text: &str) -> QuotationDifferenceDto {
@@ -329,12 +329,7 @@ fn how_it_differs(quote: &[char], text: &[char], at_start: bool) -> HowItDiffers
         return HowItDiffersDto::TextEnds;
     };
     let past_space = |chars: &[char]| chars.iter().find(|c| !c.is_whitespace()).copied();
-    if look_alike(quoted, actual) {
-        HowItDiffersDto::LookAlike {
-            quoted: name_in_words(quoted),
-            actual: name_in_words(actual),
-        }
-    } else if at_start && is_quotation_mark(quoted) && !is_quotation_mark(actual) {
+    if at_start && is_quotation_mark(quoted) && !is_quotation_mark(actual) {
         HowItDiffersDto::OpeningMark
     } else if quoted.is_whitespace() && past_space(quote) == Some(actual) {
         HowItDiffersDto::ExtraSpace {
@@ -348,7 +343,7 @@ fn how_it_differs(quote: &[char], text: &[char], at_start: bool) -> HowItDiffers
         // A screen reader says "L" and "l" alike.
         let sized = |c: char| {
             let size = if c.is_uppercase() { "capital" } else { "small" };
-            format!("a {size} {}", name_in_words(c))
+            format!("{size} {}", name_in_words(c))
         };
         HowItDiffersDto::Characters {
             quoted: sized(quoted),
@@ -386,32 +381,38 @@ fn is_invisible(c: char) -> bool {
     )
 }
 
-/// What to call any character in a sentence for a reader: in words where it's
-/// a mark a screen reader may pass over in silence, else itself in quotes. A
-/// pasted line break is a line break, whichever character it is.
+/// What to call any character to a reader of the app: in words where it's a
+/// mark a screen reader may pass over in silence, else itself in quotes. The
+/// quote marks and apostrophes have plainer names than [`name_of`]'s, which
+/// are in `verify_quote`'s answers and stay as they are. A pasted line break
+/// is a line break, whichever character it is.
 fn name_in_words(c: char) -> String {
     let name = match c {
-        '\n' | '\r' => "a line break",
-        ',' => "a comma",
-        '.' => "a period",
-        ';' => "a semicolon",
-        ':' => "a colon",
-        '?' => "a question mark",
-        '!' => "an exclamation mark",
-        '\u{2026}' => "an ellipsis",
-        '(' => "an opening parenthesis",
-        ')' => "a closing parenthesis",
-        '[' => "an opening bracket",
-        ']' => "a closing bracket",
-        _ if c.is_whitespace()
-            || APOSTROPHES.contains(&c)
-            || DOUBLE_QUOTES.contains(&c)
-            || DASHES.contains(&c) =>
-        {
-            name_of(c)
+        '\n' | '\r' => "line break",
+        '\'' => "straight apostrophe",
+        '\u{2019}' => "curly apostrophe",
+        '\u{2018}' => "opening curly single quote",
+        '"' => "straight quote mark",
+        '\u{201c}' => "opening curly quote mark",
+        '\u{201d}' => "closing curly quote mark",
+        ',' => "comma",
+        '.' => "period",
+        ';' => "semicolon",
+        ':' => "colon",
+        '?' => "question mark",
+        '!' => "exclamation mark",
+        '\u{2026}' => "ellipsis",
+        '(' => "opening parenthesis",
+        ')' => "closing parenthesis",
+        '[' => "opening bracket",
+        ']' => "closing bracket",
+        _ if c.is_whitespace() || APOSTROPHES.contains(&c) || DASHES.contains(&c) => {
+            let name = name_of(c);
+            // Without its article.
+            name.split_once(' ').map_or(name, |(_, name)| name)
         }
-        _ if is_invisible(c) => "an invisible character",
-        _ if c.general_category_group() == GeneralCategoryGroup::Mark => "an accent mark",
+        _ if is_invisible(c) => "invisible character",
+        _ if c.general_category_group() == GeneralCategoryGroup::Mark => "accent mark",
         _ => return format!("\u{201c}{c}\u{201d}"),
     };
     name.to_string()

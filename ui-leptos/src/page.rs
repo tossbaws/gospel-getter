@@ -706,7 +706,7 @@ pub fn palette_state() -> PaletteState {
     state
 }
 
-/// Opens Check a quotation, for the verses selected (if any) and the
+/// Opens Check a quote, for the verses selected (if any) and the
 /// translation being read. Closing it gives focus back to what has it now,
 /// which had it before the palette.
 fn open_quotation() {

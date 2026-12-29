@@ -1,4 +1,4 @@
-//! Check a quotation (`check_quotation`): whether a pasted text is, character
+//! Check a quote (`check_quotation`): whether a pasted text is, character
 //! for character, in one passage of one translation, and if it isn't, where
 //! it first departs from it. The comparison is core's (`domain::quotation`),
 //! the one `gospel-getter-cli`'s `verify_quote` makes; `quotation_cases` holds
@@ -65,17 +65,17 @@ pub async fn checked_quotation(
     };
     let passage = read(state, translation, passage)
         .await
-        .context("Failed to read a passage to check a quotation against")
+        .context("Failed to read a passage to check a quote against")
         .map_err(failed("That passage couldn’t be read."))?;
-    let passage = match passage {
+    let (passage, text) = match passage {
         Ok(passage) => passage,
         Err(message) => return Ok(QuotationDto::BadReference { message }),
     };
-    Ok(match verbatim(quote, &passage.text) {
+    Ok(match verbatim(quote, &text) {
         Some(QuoteStatus::Exact) => QuotationDto::Exact { passage },
         Some(_) => QuotationDto::ExactPart { passage },
         None => QuotationDto::Differs {
-            difference: Box::new(shown_difference(quote, &passage.text)),
+            difference: Box::new(shown_difference(quote, &text)),
             passage,
         },
     })
@@ -107,13 +107,14 @@ fn passage_named(state: &AppState, reference: &str) -> Result<PassageRef, String
     }
 }
 
-/// The passage's real text, with a notice on any verse of it `translation`
-/// doesn't number, or, when that's all of them, only the notice.
+/// The passage and its real text, as Copy gives it, with a notice on any verse
+/// of it `translation` doesn't number, or, when that's all of them, only the
+/// notice.
 async fn read(
     state: &AppState,
     translation: &Translation,
     passage: PassageRef,
-) -> anyhow::Result<Result<CheckedPassageDto, String>> {
+) -> anyhow::Result<Result<(CheckedPassageDto, String), String>> {
     let PassageRef {
         book_id,
         chapter,
@@ -159,16 +160,16 @@ async fn read(
             format!("{reference} isn't numbered in the {}.", translation.name)
         })));
     }
-    Ok(Ok(CheckedPassageDto {
+    let passage = CheckedPassageDto {
         book_id,
         chapter,
         verse_start: verses.map(|(start, _)| start),
         verse_end: verses.map(|(_, end)| end),
         reference,
         translation_code: translation.code.clone(),
-        text: joined.text,
         notice,
-    }))
+    };
+    Ok(Ok((passage, joined.text)))
 }
 
 #[cfg(test)]
@@ -201,7 +202,13 @@ mod tests {
                 .await
                 .expect("an answer");
             let passage = passage_of(&answer);
-            assert_eq!(passage.text, case.text, "{said}");
+            // It's checked against the passage's whole text.
+            let whole =
+                checked_quotation(&state, &case.text, case.reference, case.translation).await;
+            assert!(
+                matches!(whole, Ok(QuotationDto::Exact { .. })),
+                "{said}: {whole:?}"
+            );
             assert_eq!(passage.translation_code, case.translation, "{said}");
             assert_eq!(passage.notice.is_some(), case.partly_numbered, "{said}");
             let status = match &answer {
@@ -226,10 +233,10 @@ mod tests {
         }
     }
 
-    /// The passage is what Copy gives, markup and notes left out: Psalm 119:105
-    /// in the KJV has both.
+    /// What Copy gives is exactly the passage, markup and notes left out: Psalm
+    /// 119:105 in the KJV has both.
     #[tokio::test]
-    async fn the_passage_is_the_text_copy_gives() {
+    async fn what_copy_gives_is_exact() {
         let (_db, state) = app_state("cmd_quotation_copy").await;
         for (code, reference, book, chapter, verses) in [
             ("kjv", "Psalm 119:105", 19, 119, Some((105, 105))),
@@ -249,7 +256,6 @@ mod tests {
                 .expect("an answer");
             assert!(matches!(answer, QuotationDto::Exact { .. }), "{answer:?}");
             let passage = passage_of(&answer);
-            assert_eq!(passage.text, copied);
             assert_eq!((passage.book_id, passage.chapter), (book, chapter));
             assert_eq!((passage.verse_start, passage.verse_end), (start, end));
         }

@@ -1,22 +1,24 @@
-//! Check a quotation's words: what it says of each answer the backend gives,
-//! kept free of the DOM so they are tested natively (`cargo test`). What a
+//! Check a quote's words: what it says of each answer the backend gives,
+//! kept free of the DOM so they are tested natively (`cargo test`). They're
+//! labels and fragments, with no full stop: the marked character is the
+//! answer, and the words are for what can't be seen or heard in it. What a
 //! character is called comes with the answer (`wire::HowItDiffersDto`), and a
-//! translation is named by its code, as the header names it: "the WEB".
+//! translation is named by its code, as the header names it.
 
 use crate::dto::{
     CheckedPassage, Excerpt, HowItDiffers, QuotationAnswer as Answer, QuotationDifference,
 };
 use crate::text::thousands;
 
-pub const TITLE: &str = "Check a quotation";
-pub const QUOTATION: &str = "Quotation";
+pub const TITLE: &str = "Check a quote";
+pub const QUOTE: &str = "Quote";
 pub const REFERENCE: &str = "Reference";
 pub const TRANSLATION: &str = "Translation";
 pub const CHECK: &str = "Check";
 pub const CLOSE: &str = "Close";
-/// The label of the quotation's piece around a difference; the text's is the
-/// translation's name ([`the`], with a capital).
-pub const YOURS: &str = "Your quotation";
+/// The label of the quote's piece around a difference; the text's is the
+/// translation's code ([`code`]).
+pub const YOURS: &str = "Yours";
 /// What the mark shows where the text has ended.
 const END: &str = "end";
 
@@ -30,14 +32,11 @@ pub enum Field {
 /// Why nothing was checked, and the field to put right; `None` for an answer.
 pub fn refusal(answer: &Answer) -> Option<(Field, String)> {
     match answer {
-        Answer::Empty => Some((
-            Field::Quotation,
-            "There’s nothing to check yet. Paste or type a quotation.".to_string(),
-        )),
+        Answer::Empty => Some((Field::Quotation, "Paste or type a quote.".to_string())),
         Answer::TooLong { characters, most } => Some((
             Field::Quotation,
             format!(
-                "That’s {} characters. A quotation can have up to {}.",
+                "Too long: {} characters. The limit is {}.",
                 thousands(*characters as u64),
                 thousands(*most as u64)
             ),
@@ -65,71 +64,51 @@ pub fn difference(answer: &Answer) -> Option<&QuotationDifference> {
     }
 }
 
-/// "the WEB".
-fn the(code: &str) -> String {
-    format!("the {}", code.to_uppercase())
+/// "WEB": the passage's translation, and the label of the text's piece around
+/// a difference.
+pub fn code(passage: &CheckedPassage) -> String {
+    passage.translation_code.to_uppercase()
 }
 
-/// "The WEB": the label of the text's piece around a difference.
-pub fn the_text(code: &str) -> String {
-    format!("The {}", code.to_uppercase())
-}
-
-/// "John 3:16 in the WEB": the heading over the passage's text.
-pub fn passage_heading(passage: &CheckedPassage) -> String {
-    format!(
-        "{} in {}",
-        passage.reference,
-        the(&passage.translation_code)
-    )
-}
-
-/// The answer in one sentence; empty for a refusal.
+/// The answer in one line, "Exact: John 3:16, WEB"; empty for a refusal.
 pub fn verdict(answer: &Answer) -> String {
-    match answer {
-        Answer::Exact { passage } => format!("This is exactly {}.", passage_heading(passage)),
-        Answer::ExactPart { passage } => {
-            format!("This is an exact part of {}.", passage_heading(passage))
-        }
+    let (found, passage) = match answer {
+        Answer::Exact { passage } => ("Exact".to_string(), passage),
+        Answer::ExactPart { passage } => ("Exact part".to_string(), passage),
         Answer::Differs {
             passage,
             difference,
-        } => format!(
-            "This differs from {} at word {}.",
-            passage_heading(passage),
-            thousands(difference.word as u64)
+        } => (
+            format!("Differs at word {}", thousands(difference.word as u64)),
+            passage,
         ),
-        Answer::Empty | Answer::TooLong { .. } | Answer::BadReference { .. } => String::new(),
+        Answer::Empty | Answer::TooLong { .. } | Answer::BadReference { .. } => {
+            return String::new();
+        }
+    };
+    format!("{found}: {}, {}", passage.reference, code(passage))
+}
+
+/// What the difference is, in a few words, the quote's side first: a space or
+/// an accent can't be seen in the pieces, and a mark can't be heard.
+pub fn what_differs(difference: &QuotationDifference) -> String {
+    match &difference.how {
+        HowItDiffers::OpeningMark => "Extra opening quote mark".to_string(),
+        HowItDiffers::TextEnds => "Runs past the end of the passage".to_string(),
+        HowItDiffers::ExtraSpace { space } => format!("Extra {space}"),
+        HowItDiffers::MissingSpace { space } => format!("Missing {space}"),
+        HowItDiffers::Characters { quoted, actual } => {
+            format!("{} instead of {actual}", capitalized(quoted))
+        }
     }
 }
 
-/// What the difference is, in words: a space, an accent or the end of the text
-/// can't be seen in the pieces, and a mark can't be heard.
-pub fn what_differs(passage: &CheckedPassage, difference: &QuotationDifference) -> String {
-    let the_text = the_text(&passage.translation_code);
-    let the = the(&passage.translation_code);
-    match &difference.how {
-        HowItDiffers::OpeningMark => format!(
-            "Your quotation starts with a quotation mark that {the} doesn’t have there. It was \
-             compared as pasted."
-        ),
-        HowItDiffers::LookAlike { quoted, actual } => format!(
-            "The two characters look alike: {the} has {actual} where your quotation has {quoted}."
-        ),
-        HowItDiffers::TextEnds => format!(
-            "{} ends there in {the}, and your quotation goes on.",
-            passage.reference
-        ),
-        HowItDiffers::ExtraSpace { space } => {
-            format!("Your quotation has {space} there that {the} doesn’t have.")
-        }
-        HowItDiffers::MissingSpace { space } => {
-            format!("{the_text} has {space} there that your quotation doesn’t have.")
-        }
-        HowItDiffers::Characters { quoted, actual } => {
-            format!("Your quotation has {quoted} where {the} has {actual}.")
-        }
-    }
+fn capitalized(name: &str) -> String {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// What a piece's mark holds.
@@ -144,12 +123,7 @@ pub enum Marked {
 
 pub fn marked(excerpt: &Excerpt) -> Marked {
     match &excerpt.unseen {
-        // "a space", "an accent mark": as a label, without the article.
-        Some(name) => Marked::Name(
-            name.split_once(' ')
-                .map_or(name.as_str(), |(_, name)| name)
-                .to_string(),
-        ),
+        Some(name) => Marked::Name(name.clone()),
         None if excerpt.at.is_empty() => Marked::Name(END.to_string()),
         None => Marked::Character(excerpt.at.clone()),
     }
@@ -161,7 +135,7 @@ pub fn open_label(passage: &CheckedPassage, reading: &str) -> String {
     if passage.translation_code == reading {
         format!("Open {}", passage.reference)
     } else {
-        format!("Open {}", passage_heading(passage))
+        format!("Open {} in the {}", passage.reference, code(passage))
     }
 }
 
@@ -177,7 +151,6 @@ mod tests {
             verse_end: verses.map(|v| v.1),
             reference: reference.into(),
             translation_code: "web".into(),
-            text: "one two".into(),
             notice: None,
         }
     }
@@ -193,70 +166,70 @@ mod tests {
     }
 
     #[test]
-    fn each_answer_in_a_sentence() {
+    fn each_answer_in_a_line() {
         let passage = john(Some((16, 16)), "John 3:16");
         assert_eq!(
             verdict(&Answer::Exact {
                 passage: passage.clone()
             }),
-            "This is exactly John 3:16 in the WEB."
+            "Exact: John 3:16, WEB"
         );
         assert_eq!(
             verdict(&Answer::ExactPart {
                 passage: passage.clone()
             }),
-            "This is an exact part of John 3:16 in the WEB."
+            "Exact part: John 3:16, WEB"
         );
         assert_eq!(
             verdict(&Answer::Differs {
                 passage,
                 difference: Box::new(differs(HowItDiffers::TextEnds))
             }),
-            "This differs from John 3:16 in the WEB at word 5."
+            "Differs at word 5: John 3:16, WEB"
         );
         assert_eq!(verdict(&Answer::Empty), "");
     }
 
     #[test]
-    fn what_differs_is_said_in_words() {
-        let passage = john(Some((16, 16)), "John 3:16");
+    fn what_differs_is_said_in_a_few_words() {
+        let characters = |quoted: &str, actual: &str| HowItDiffers::Characters {
+            quoted: quoted.into(),
+            actual: actual.into(),
+        };
         for (how, said) in [
+            (HowItDiffers::OpeningMark, "Extra opening quote mark"),
+            (HowItDiffers::TextEnds, "Runs past the end of the passage"),
             (
-                HowItDiffers::OpeningMark,
-                "Your quotation starts with a quotation mark that the WEB doesn’t have there. It was compared as pasted.",
-            ),
-            (
-                HowItDiffers::LookAlike {
-                    quoted: "an apostrophe".into(),
-                    actual: "a right single quotation mark".into(),
+                HowItDiffers::ExtraSpace {
+                    space: "space".into(),
                 },
-                "The two characters look alike: the WEB has a right single quotation mark where your quotation has an apostrophe.",
-            ),
-            (
-                HowItDiffers::TextEnds,
-                "John 3:16 ends there in the WEB, and your quotation goes on.",
+                "Extra space",
             ),
             (
                 HowItDiffers::ExtraSpace {
-                    space: "a line break".into(),
+                    space: "line break".into(),
                 },
-                "Your quotation has a line break there that the WEB doesn’t have.",
+                "Extra line break",
             ),
             (
                 HowItDiffers::MissingSpace {
-                    space: "a space".into(),
+                    space: "space".into(),
                 },
-                "The WEB has a space there that your quotation doesn’t have.",
+                "Missing space",
+            ),
+            (characters("comma", "“o”"), "Comma instead of “o”"),
+            (
+                characters("small “f”", "capital “F”"),
+                "Small “f” instead of capital “F”",
             ),
             (
-                HowItDiffers::Characters {
-                    quoted: "a comma".into(),
-                    actual: "“o”".into(),
-                },
-                "Your quotation has a comma where the WEB has “o”.",
+                characters("straight apostrophe", "curly apostrophe"),
+                "Straight apostrophe instead of curly apostrophe",
             ),
+            // The character itself is never changed.
+            (characters("“q”", "“t”"), "“q” instead of “t”"),
         ] {
-            assert_eq!(what_differs(&passage, &differs(how)), said);
+            assert_eq!(what_differs(&differs(how)), said);
         }
     }
 
@@ -264,10 +237,7 @@ mod tests {
     fn a_refusal_names_its_field() {
         assert_eq!(
             refusal(&Answer::Empty),
-            Some((
-                Field::Quotation,
-                "There’s nothing to check yet. Paste or type a quotation.".into()
-            ))
+            Some((Field::Quotation, "Paste or type a quote.".into()))
         );
         assert_eq!(
             refusal(&Answer::TooLong {
@@ -276,7 +246,7 @@ mod tests {
             }),
             Some((
                 Field::Quotation,
-                "That’s 12,345 characters. A quotation can have up to 10,000.".into()
+                "Too long: 12,345 characters. The limit is 10,000.".into()
             ))
         );
         assert_eq!(
@@ -302,9 +272,9 @@ mod tests {
         };
         assert_eq!(marked(&excerpt("o", None)), Marked::Character("o".into()));
         for (at, unseen, name) in [
-            (" ", Some("a space"), "space"),
-            ("\n", Some("a line break"), "line break"),
-            ("\u{301}", Some("an accent mark"), "accent mark"),
+            (" ", Some("space"), "space"),
+            ("\n", Some("line break"), "line break"),
+            ("\u{301}", Some("accent mark"), "accent mark"),
             ("", None, "end"),
         ] {
             assert_eq!(marked(&excerpt(at, unseen)), Marked::Name(name.into()));

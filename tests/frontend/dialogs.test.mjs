@@ -78,7 +78,7 @@ const OPENERS = {
         const from = el(app, 'ref-btn');
         from.focus();
         await app.key('k', { ctrlKey: true }, from);
-        app.type(app.searchInput(), '>check a quotation');
+        app.type(app.searchInput(), '>check a quote');
         await settle();
         app.click(app.document.querySelector('#search-results .search-command'));
         return from;

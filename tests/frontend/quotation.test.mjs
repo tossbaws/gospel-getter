@@ -1,4 +1,4 @@
-// Behavior tests for Check a quotation (ui-leptos/src/quotation.rs), from
+// Behavior tests for Check a quote (ui-leptos/src/quotation.rs), from
 // the palette: what it opens with, each answer it shows against the backend's
 // own comparison, the refusals beside their fields, an answer that's late or
 // out of date, and the button that opens the passage. Every quotation is a
@@ -10,7 +10,7 @@ import { bookId, callsOf, clickAndWaitForCalls as clickAndWait, closeBridge, el,
 
 after(closeBridge);
 
-const COMMAND = 'Check a quotation…';
+const COMMAND = 'Check a quote…';
 const isOpen = (app) => !el(app, 'quotation-overlay').hidden;
 const quotation = (app) => el(app, 'quotation-input');
 const reference = (app) => el(app, 'quotation-reference');
@@ -31,7 +31,7 @@ const mark = (app, side) => {
 
 async function openIt(app) {
     app.key('k', { ctrlKey: true });
-    app.type(app.searchInput(), '>check a quotation');
+    app.type(app.searchInput(), '>check a quote');
     await settle();
     const command = app.document.querySelector('#search-results .search-command');
     assert.equal(command.querySelector('.palette-label').textContent, COMMAND);
@@ -51,7 +51,7 @@ async function check(app, { quote, at, code } = {}) {
     await clickAndWait(app, el(app, 'quotation-check'), 'check_quotation');
 }
 
-const nothingShown = (app) => el(app, 'quotation-answer').textContent === '' && !el(app, 'quotation-passage') && openButton(app).hidden;
+const nothingShown = (app) => el(app, 'quotation-answer').textContent === '' && openButton(app).hidden;
 
 test('it opens empty for no selection, on the translation being read, with the installed ones to choose from', () =>
     withApp({ translation: 'web' }, async (app) => {
@@ -71,7 +71,7 @@ test('it opens empty for no selection, on the translation being read, with the i
         for (const field of [quotation(app), reference(app), translation(app)]) {
             assert.ok(app.document.querySelector(`label[for="${field.id}"]`).textContent, field.id);
         }
-        assert.equal(el(app, 'quotation-title').textContent, 'Check a quotation');
+        assert.equal(el(app, 'quotation-title').textContent, 'Check a quote');
         assert.equal(el(app, 'quotation-panel').getAttribute('aria-labelledby'), 'quotation-title');
         assert.equal(el(app, 'quotation-answer').getAttribute('aria-live'), 'polite');
     }));
@@ -90,7 +90,7 @@ test('the reference starts as the verses selected', () =>
         // As written there, the backend reads it.
         const verses = await Promise.all([16, 17, 18].map((n) => shownVerse('kjv', 'John', 3, n)));
         await check(app, { quote: verses.map((v) => v.text).join(' ') });
-        assert.equal(said(app, 'verdict'), 'This is exactly John 3:16–18 in the KJV.');
+        assert.equal(said(app, 'verdict'), 'Exact: John 3:16–18, KJV');
     }));
 
 test('in split view, it starts on the active pane’s translation and verses, and opens there', () =>
@@ -101,30 +101,28 @@ test('in split view, it starts on the active pane’s translation and verses, an
         await openIt(app);
         assert.equal(translation(app).value, 'bsb');
         await check(app, { quote: storedVerse('bsb', 'Romans', 5, 8), at: 'Romans 5:8' });
-        assert.equal(said(app, 'verdict'), 'This is exactly Romans 5:8 in the BSB.');
+        assert.equal(said(app, 'verdict'), 'Exact: Romans 5:8, BSB');
         await clickAndWait(app, openButton(app));
         const verse = app.document.querySelector('#reading-pane-2 .verse-selected');
         assert.equal(verse.dataset.verse, '8');
         assert.equal(app.document.querySelector('#reading-pane .chapter-heading').textContent, 'John 3', 'the other pane stays');
     }));
 
-test('an exact match and an exact part, with the passage’s real text, spaces around the paste aside', () =>
+test('an exact match and an exact part, spaces around the paste aside, without the passage’s text', () =>
     withApp({ translation: PLAIN }, async (app) => {
         const text = storedVerse(PLAIN, 'John', 3, 16);
         await openIt(app);
         await check(app, { quote: `\n  ${text} \n`, at: 'jn 3.16' });
-        assert.equal(said(app, 'verdict'), 'This is exactly John 3:16 in the WEB.');
+        assert.equal(said(app, 'verdict'), 'Exact: John 3:16, WEB');
         assert.equal(said(app, 'what'), null);
-        assert.equal(said(app, 'passage-title'), 'John 3:16 in the WEB');
-        assert.equal(said(app, 'passage'), text);
-        assert.ok(!el(app, 'quotation-answer').contains(el(app, 'quotation-passage')), 'a long passage isn’t read out');
+        // The paste is in its box; the passage's text isn't shown again.
+        assert.ok(!el(app, 'quotation-panel').textContent.includes(text.slice(0, 20)));
         assert.equal(openButton(app).textContent, 'Open John 3:16');
         assert.ok(!openButton(app).hidden);
 
         const words = text.split(' ');
         await check(app, { quote: words.slice(2, 9).join(' ') });
-        assert.equal(said(app, 'verdict'), 'This is an exact part of John 3:16 in the WEB.');
-        assert.equal(said(app, 'passage'), text);
+        assert.equal(said(app, 'verdict'), 'Exact part: John 3:16, WEB');
     }));
 
 test('the KJV is compared as it reads, without the marks its file stores', () =>
@@ -135,10 +133,9 @@ test('the KJV is compared as it reads, without the marks its file stores', () =>
         assert.notEqual(stored, shown, 'a verse whose file has marks');
         await openIt(app);
         await check(app, { quote: text, at: 'John 3:16' });
-        assert.equal(said(app, 'verdict'), 'This is exactly John 3:16 in the KJV.');
+        assert.equal(said(app, 'verdict'), 'Exact: John 3:16, KJV');
         await check(app, { quote: shown, at: 'Genesis 1:4' });
-        assert.equal(said(app, 'verdict'), 'This is exactly Genesis 1:4 in the KJV.');
-        assert.equal(said(app, 'passage'), shown);
+        assert.equal(said(app, 'verdict'), 'Exact: Genesis 1:4, KJV');
     }));
 
 test('a difference: the word, what differs in words, and each side with the character marked', () =>
@@ -148,17 +145,16 @@ test('a difference: the word, what differs in words, and each side with the char
         const word = text.slice(0, at + 1).split(' ').length;
         await openIt(app);
         await check(app, { quote: changed(text, at, 'Q'), at: 'John 3:16' });
-        assert.equal(said(app, 'verdict'), `This differs from John 3:16 in the WEB at word ${word}.`);
-        assert.equal(said(app, 'what'), `Your quotation has “Q” where the WEB has “${text[at]}”.`);
+        assert.equal(said(app, 'verdict'), `Differs at word ${word}: John 3:16, WEB`);
+        assert.equal(said(app, 'what'), `“Q” instead of “${text[at]}”`);
         assert.deepEqual(mark(app, 'yours'), ['Q', false]);
         assert.deepEqual(mark(app, 'theirs'), [text[at], false]);
         const labels = [...app.document.querySelectorAll('.quotation-pieces dt')].map((d) => d.textContent);
-        assert.deepEqual(labels, ['Your quotation', 'The WEB']);
+        assert.deepEqual(labels, ['Yours', 'WEB']);
         // Each piece is the text around it, cut where it says so.
         const piece = said(app, 'theirs').replace(/^…|…$/g, '');
         assert.ok(text.includes(piece), piece);
         assert.ok(said(app, 'theirs').endsWith('…'), 'the verse goes on');
-        assert.equal(said(app, 'passage'), text);
         assert.ok(el(app, 'quotation-answer').contains(el(app, 'quotation-what')), 'read out with the answer');
         assert.ok(!openButton(app).hidden);
     }));
@@ -169,8 +165,8 @@ test('letter case is a difference', () =>
         assert.notEqual(text[0], text[0].toLowerCase());
         await openIt(app);
         await check(app, { quote: text[0].toLowerCase() + text.slice(1), at: 'John 3:16' });
-        assert.equal(said(app, 'verdict'), 'This differs from John 3:16 in the WEB at word 1.');
-        assert.equal(said(app, 'what'), `Your quotation has a small “${text[0].toLowerCase()}” where the WEB has a capital “${text[0]}”.`);
+        assert.equal(said(app, 'verdict'), 'Differs at word 1: John 3:16, WEB');
+        assert.equal(said(app, 'what'), `Small “${text[0].toLowerCase()}” instead of capital “${text[0]}”`);
     }));
 
 test('what can’t be seen is said: a look-alike, a space, a line break, the end, and a quotation mark of the reader’s', () =>
@@ -180,28 +176,28 @@ test('what can’t be seen is said: a look-alike, a space, a line break, the end
         const curly = psalm.indexOf('’');
         assert.notEqual(curly, -1);
         await check(app, { quote: changed(psalm, curly, "'"), at: 'Psalm 23:6' });
-        assert.equal(said(app, 'what'), 'The two characters look alike: the WEB has a right single quotation mark where your quotation has an apostrophe.');
+        assert.equal(said(app, 'what'), 'Straight apostrophe instead of curly apostrophe');
         assert.doesNotMatch(el(app, 'quotation-panel').textContent, /U\+/);
 
         const text = storedVerse(PLAIN, 'John', 3, 16);
         const gap = text.indexOf(' ', 20);
         await check(app, { quote: changed(text, gap, '\n'), at: 'John 3:16' });
-        assert.match(said(app, 'what'), /look alike: the WEB has a space where your quotation has a line break\.$/);
+        assert.equal(said(app, 'what'), 'Line break instead of space');
         assert.deepEqual(mark(app, 'yours'), ['line break', true]);
         assert.deepEqual(mark(app, 'theirs'), ['space', true]);
 
         await check(app, { quote: `${text.slice(0, gap)} ${text.slice(gap)}` });
-        assert.equal(said(app, 'what'), 'Your quotation has a space there that the WEB doesn’t have.');
+        assert.equal(said(app, 'what'), 'Extra space');
         await check(app, { quote: text.slice(0, gap) + text.slice(gap + 1) });
-        assert.equal(said(app, 'what'), 'The WEB has a space there that your quotation doesn’t have.');
+        assert.equal(said(app, 'what'), 'Missing space');
 
         await check(app, { quote: `${text} Amen.` });
-        assert.equal(said(app, 'what'), 'John 3:16 ends there in the WEB, and your quotation goes on.');
+        assert.equal(said(app, 'what'), 'Runs past the end of the passage');
         assert.deepEqual(mark(app, 'theirs'), ['end', true]);
 
         await check(app, { quote: `“${text}”` });
-        assert.equal(said(app, 'verdict'), 'This differs from John 3:16 in the WEB at word 1.');
-        assert.equal(said(app, 'what'), 'Your quotation starts with a quotation mark that the WEB doesn’t have there. It was compared as pasted.');
+        assert.equal(said(app, 'verdict'), 'Differs at word 1: John 3:16, WEB');
+        assert.equal(said(app, 'what'), 'Extra opening quote mark');
         assert.deepEqual(mark(app, 'yours'), ['“', false]);
         assert.equal(quotation(app).value, `“${text}”`, 'nothing is taken off');
     }));
@@ -210,7 +206,7 @@ test('a passage with verses the translation doesn’t number says so', () =>
     withApp({ translation: PLAIN }, async (app) => {
         await openIt(app);
         await check(app, { quote: storedVerse(PLAIN, 'Romans', 16, 1), at: 'Romans 16' });
-        assert.equal(said(app, 'verdict'), 'This is an exact part of Romans 16 in the WEB.');
+        assert.equal(said(app, 'verdict'), 'Exact part: Romans 16, WEB');
         assert.match(said(app, 'notice'), /Romans 16/);
         assert.ok(el(app, 'quotation-answer').contains(el(app, 'quotation-notice')));
     }));
@@ -228,10 +224,10 @@ test('what can’t be checked is said beside its field, which takes focus with i
             assert.equal(field.getAttribute('aria-invalid'), 'true');
             assert.ok(nothingShown(app));
         };
-        await refused({ quote: ' \n ', at: 'John 3:16' }, quotation(app), 'There’s nothing to check yet. Paste or type a quotation.');
+        await refused({ quote: ' \n ', at: 'John 3:16' }, quotation(app), 'Paste or type a quote.');
         assert.equal(quotation(app).value, ' \n ');
         // Characters, not bytes or UTF-16 units: 10,001 of a letter beyond them.
-        await refused({ quote: '𝔸'.repeat(10_001) }, quotation(app), 'That’s 10,001 characters. A quotation can have up to 10,000.');
+        await refused({ quote: '𝔸'.repeat(10_001) }, quotation(app), 'Too long: 10,001 characters. The limit is 10,000.');
         assert.equal(quotation(app).value.length, 20_002, 'nothing is cut');
         const at = (reference, words) => refused({ quote: text, at: reference }, el(app, 'quotation-reference'), words);
         await at('', 'Which passage? Try something like John 3:16.');
@@ -246,7 +242,7 @@ test('what can’t be checked is said beside its field, which takes focus with i
         assert.equal(said(app, 'reference-error'), '');
         assert.equal(reference(app).getAttribute('aria-invalid'), null);
         await check(app);
-        assert.equal(said(app, 'verdict'), 'This is exactly John 3:16 in the WEB.');
+        assert.equal(said(app, 'verdict'), 'Exact: John 3:16, WEB');
     }));
 
 test('changing any field clears the answer', () =>
@@ -314,7 +310,7 @@ test('Open says when it changes the translation, and then it does', () =>
         await openIt(app);
         const { text } = await shownVerse('kjv', 'John', 3, 16);
         await check(app, { quote: text, at: 'John 3:16', code: 'kjv' });
-        assert.equal(said(app, 'verdict'), 'This is exactly John 3:16 in the KJV.');
+        assert.equal(said(app, 'verdict'), 'Exact: John 3:16, KJV');
         assert.equal(openButton(app).textContent, 'Open John 3:16 in the KJV');
         assert.equal(el(app, 'translation-select').value, PLAIN, 'not before it’s pressed');
         await clickAndWait(app, openButton(app), 'get_reading');
@@ -372,7 +368,7 @@ test('Ctrl+Enter checks from a field; the reader’s keys do nothing; Tab stays 
         assert.ok(enter.defaultPrevented);
         await app.idle(before, 'check_quotation');
         assert.equal(checksSent(app), 1);
-        assert.equal(said(app, 'verdict'), 'This is exactly John 3:16 in the WEB.');
+        assert.equal(said(app, 'verdict'), 'Exact: John 3:16, WEB');
         assert.equal(app.heading(), 'John 3');
 
         const last = el(app, 'quotation-close');

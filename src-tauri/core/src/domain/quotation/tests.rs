@@ -291,17 +291,17 @@ fn a_space_too_many_or_too_few_is_told_from_another_character() {
     let missing = |space: &str| HowItDiffersDto::MissingSpace {
         space: space.to_string(),
     };
-    assert_eq!(how("one  two", "one two"), extra("a space"));
-    assert_eq!(how("one    two", "one two"), extra("a space"));
-    assert_eq!(how("one \ntwo", "one two"), extra("a line break"));
-    assert_eq!(how("for ever", "forever"), extra("a space"));
-    assert_eq!(how("onetwo", "one two"), missing("a space"));
+    assert_eq!(how("one  two", "one two"), extra("space"));
+    assert_eq!(how("one    two", "one two"), extra("space"));
+    assert_eq!(how("one \ntwo", "one two"), extra("line break"));
+    assert_eq!(how("for ever", "forever"), extra("space"));
+    assert_eq!(how("onetwo", "one two"), missing("space"));
     // A comma left out isn't a space too many.
-    assert_eq!(how("one two", "one, two"), characters("a space", "a comma"));
-    assert_eq!(how("one, two", "one two"), characters("a comma", "a space"));
+    assert_eq!(how("one two", "one, two"), characters("space", "comma"));
+    assert_eq!(how("one, two", "one two"), characters("comma", "space"));
     // What shows nothing is named, to be shown by its name.
     let shown = shown_difference("one  two", "one two");
-    assert_eq!(shown.quoted.unseen.as_deref(), Some("a space"));
+    assert_eq!(shown.quoted.unseen.as_deref(), Some("space"));
     assert_eq!(shown.actual.unseen, None);
 }
 
@@ -327,38 +327,64 @@ fn characters_are_named_so_each_can_be_heard() {
     );
     assert_eq!(
         how("the Lord", "the LORD"),
-        characters("a small \u{201c}o\u{201d}", "a capital \u{201c}O\u{201d}")
+        characters("small \u{201c}o\u{201d}", "capital \u{201c}O\u{201d}")
     );
     assert_eq!(
         how("one two;", "one two:"),
-        characters("a semicolon", "a colon")
+        characters("semicolon", "colon")
     );
     assert_eq!(
         how("one t\u{200b}wo", "one two"),
-        characters("an invisible character", "\u{201c}w\u{201d}")
+        characters("invisible character", "\u{201c}w\u{201d}")
     );
     assert_eq!(
         how("one e\u{301}", "one ea"),
-        characters("an accent mark", "\u{201c}a\u{201d}")
+        characters("accent mark", "\u{201c}a\u{201d}")
     );
-    // Look-alikes, in the words the note has, but for a line break.
+}
+
+/// The marks that pass for one another have plain names that tell them apart,
+/// and [`first_difference`]'s note keeps its own.
+#[test]
+fn look_alikes_have_plain_names() {
     for (quoted, actual, names) in [
         (
             '\'',
             '\u{2019}',
-            ("an apostrophe", "a right single quotation mark"),
+            ("straight apostrophe", "curly apostrophe"),
         ),
-        ('-', '\u{2014}', ("a hyphen", "an em dash")),
-        ('\n', ' ', ("a line break", "a space")),
+        (
+            '\u{2018}',
+            '\'',
+            ("opening curly single quote", "straight apostrophe"),
+        ),
+        (
+            '"',
+            '\u{201c}',
+            ("straight quote mark", "opening curly quote mark"),
+        ),
+        (
+            '\u{201d}',
+            '"',
+            ("closing curly quote mark", "straight quote mark"),
+        ),
+        ('-', '\u{2014}', ("hyphen", "em dash")),
+        ('\n', ' ', ("line break", "space")),
+        ('\u{a0}', ' ', ("no-break space", "space")),
     ] {
         assert_eq!(
             how(&format!("one{quoted}two"), &format!("one{actual}two")),
-            HowItDiffersDto::LookAlike {
-                quoted: names.0.to_string(),
-                actual: names.1.to_string(),
-            }
+            characters(names.0, names.1)
         );
     }
+    let note = first_difference("one's", "one\u{2019}s").note;
+    assert_eq!(
+        note.as_deref(),
+        Some(
+            "The text has a right single quotation mark (U+2019) where the quote has an \
+             apostrophe (U+0027)."
+        )
+    );
 }
 
 /// Only at the quotation's start, and only where the text has no quotation
@@ -373,13 +399,10 @@ fn a_quotation_mark_the_text_does_not_open_with_is_told() {
     }
     assert_eq!(
         how("\"one two", "\u{201c}one two"),
-        HowItDiffersDto::LookAlike {
-            quoted: "a straight double quotation mark".to_string(),
-            actual: "a left double quotation mark".to_string(),
-        }
+        characters("straight quote mark", "opening curly quote mark")
     );
     assert_eq!(
         how("one \"two", "one two"),
-        characters("a straight double quotation mark", "\u{201c}t\u{201d}")
+        characters("straight quote mark", "\u{201c}t\u{201d}")
     );
 }

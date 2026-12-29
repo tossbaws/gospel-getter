@@ -36,7 +36,7 @@ pub enum Overlay {
     /// ☰ → Export data…'s chooser.
     ExportChoice,
     ExportNotes,
-    /// Check a quotation, from the palette.
+    /// Check a quote, from the palette.
     Quotation,
     /// The keyboard shortcuts sheet.
     Shortcuts,

@@ -449,9 +449,9 @@ pub fn commands(state: &PaletteState) -> Vec<Command> {
     );
     add(
         "check-quotation".into(),
-        "Check a quotation…".into(),
+        "Check a quote…".into(),
         "",
-        "verify quote compare paste sermon",
+        "quotation verify compare paste sermon",
         None,
         page("check-quotation"),
     );
@@ -1054,10 +1054,10 @@ mod tests {
         assert_eq!(find(&list, "report-problem").run, page("report-problem"));
     }
 
-    /// Check a quotation… is found by what a reader would call it, and can
+    /// Check a quote… is found by what a reader would call it, and can
     /// always run: it needs no selection, and no chapter.
     #[test]
-    fn check_a_quotation_is_found_by_its_words() {
+    fn check_a_quote_is_found_by_its_words() {
         for typed in [
             "check",
             "quotation",
@@ -1072,7 +1072,7 @@ mod tests {
                 .iter()
                 .find(|c| c.id == "check-quotation")
                 .unwrap_or_else(|| panic!("{typed}"));
-            assert_eq!(check.label, "Check a quotation…");
+            assert_eq!(check.label, "Check a quote…");
             assert_eq!(check.reason, None);
             assert_eq!(check.key, "");
             assert_eq!(check.run, page("check-quotation"));

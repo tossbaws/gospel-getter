@@ -2344,7 +2344,7 @@ fn export_notes_book_list_uses_tested_theme_colors() {
     assert!(focus.body.contains("outline: 2px solid var(--accent)"));
 }
 
-/// Check a quotation's marked character is outlined in `--accent` (3:1, so
+/// Check a quote's marked character is outlined in `--accent` (3:1, so
 /// it isn't told by color alone) and is `--text` on its tint, AA in every
 /// theme.
 #[test]

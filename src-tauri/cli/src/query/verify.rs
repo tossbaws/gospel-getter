@@ -5,7 +5,7 @@
 //! gives (F1), a passage's verses joined by one space. Nothing here edits it,
 //! and only the quote's own ends are trimmed. Case, punctuation, the style of
 //! an apostrophe and every space inside the quote all count. The comparison is
-//! core's `domain::quotation`, which the app's Check a quotation makes too.
+//! core's `domain::quotation`, which the app's Check a quote makes too.
 //!
 //! A phrase search only suggests where to look: it folds case and punctuation,
 //! so it can't say a quote is there. Only [`verbatim`] and

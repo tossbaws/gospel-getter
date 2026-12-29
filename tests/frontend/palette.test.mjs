@@ -114,7 +114,7 @@ test('groups come in order: Go to, Commands, Verses; ↓ and ↑ move through al
         // Words some commands and some verses have.
         await type(app, 'compare');
         assert.deepEqual(groupLabels(app), ['Commands', 'Verses']);
-        assert.deepEqual(commandLabels(app), ['Compare on', 'Compare with: BSB', 'Compare with: WEB', 'Check a quotation…']);
+        assert.deepEqual(commandLabels(app), ['Compare on', 'Compare with: BSB', 'Compare with: WEB', 'Check a quote…']);
         const all = groups(app).flatMap((g) => g.options);
         assert.ok(all.length > 3);
         assert.equal(active(app), all[0], 'the first command is active');
