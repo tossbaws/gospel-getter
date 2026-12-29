@@ -151,6 +151,7 @@ checks! {
     (79, UpdateSkip,          "update-skip",            Updater,  Never),
     (80, GoBack,              "go-back",                Updater,  Never),
     (81, MarginOpen,          "margin-open",            Shipped,  Never),
+    (82, Quotation,           "check-quotation",        Shipped,  Never),
 }
 
 // The table is numbered 1, 2, 3… in order, with no gap: results.txt and
@@ -618,7 +619,7 @@ mod tests {
 
     /// The groups are the table's, each by number, their lengths counted
     /// from it: 1 check failing to start (no array: nothing but `all` ever
-    /// needed one), 66 on the app as shipped, 6 started again, 5 on the
+    /// needed one), 68 on the app as shipped, 6 started again, 5 on the
     /// updater.
     #[test]
     fn the_groups_are_the_tables() {
@@ -640,7 +641,7 @@ mod tests {
                 Check::RELAUNCH.len(),
                 Check::UPDATER.len()
             ],
-            [67, 6, 7]
+            [68, 6, 7]
         );
         assert_eq!(
             Check::UPDATER,

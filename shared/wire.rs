@@ -16,6 +16,8 @@
 
 #[path = "wire/notes.rs"]
 mod notes;
+#[path = "wire/quotation.rs"]
+mod quotation;
 #[path = "wire/reader.rs"]
 mod reader;
 #[path = "wire/release_notes.rs"]
@@ -24,6 +26,7 @@ mod release_notes;
 mod updates;
 
 pub use notes::*;
+pub use quotation::*;
 pub use reader::*;
 pub use release_notes::*;
 pub use updates::*;

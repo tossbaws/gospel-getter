@@ -7,6 +7,8 @@
 pub const EXPORT_UNAVAILABLE: &str = "Export isn’t available.";
 /// Said when Export notes' dialog isn't there to open.
 pub const EXPORT_NOTES_UNAVAILABLE: &str = "Export notes isn’t available.";
+/// Said when Check a quote's dialog isn't there to open.
+pub const QUOTATION_UNAVAILABLE: &str = "Check a quote isn’t available.";
 /// Said when the import isn't there to begin.
 pub const IMPORT_UNAVAILABLE: &str = "Import isn’t available.";
 /// Said when the welcome isn't there to open.

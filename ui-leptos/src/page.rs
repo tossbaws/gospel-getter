@@ -48,6 +48,7 @@ use crate::page_text::{self as text, Saved};
 use crate::palette::{Choice, PaletteState};
 use crate::pane::{self, PaneId};
 use crate::picker_text::Book;
+use crate::quotation;
 use crate::reader::{self, Request};
 use crate::reader_text::Which;
 use crate::surfaces;
@@ -705,11 +706,25 @@ pub fn palette_state() -> PaletteState {
     state
 }
 
+/// Opens Check a quote, for the verses selected (if any) and the
+/// translation being read. Closing it gives focus back to what has it now,
+/// which had it before the palette.
+fn open_quotation() {
+    let request = quotation::OpenRequest {
+        reference: card::selected_reference().unwrap_or_default(),
+        translations: choices("translation-select"),
+        reading: bridge::translation_code(),
+    };
+    if !quotation::open(request, focused()) {
+        set_data_status(text::QUOTATION_UNAVAILABLE, true);
+    }
+}
+
 /// Runs `command`, one of the palette's commands that `page` runs (see
 /// `palette::Run::Page`): `copy-chapter`, `copy-chapter-as`,
 /// `next-chapter`, `previous-chapter`, `next-book`, `previous-book`,
 /// `back`, `forward`, `open-beside`, `switch-pane`, `close-second`,
-/// `shortcuts`, `export-notes` (the Export notes dialog)
+/// `shortcuts`, `check-quotation`, `export-notes` (the Export notes dialog)
 /// and `export-data` (the backup; neither by way of ☰'s chooser), within
 /// the click or key that chose it (copying needs that), after the box has
 /// closed and focus has gone back.
@@ -738,6 +753,7 @@ pub fn run_command(command: &str) {
         // Straight to the dialog and the backup, not by way of ☰'s
         // chooser. The dialog gives focus to the page's focus home when it
         // closes.
+        "check-quotation" => open_quotation(),
         "export-notes" => open_export_notes(None),
         "export-data" => export_data(),
         "report-problem" => report_problem(),

@@ -2344,6 +2344,38 @@ fn export_notes_book_list_uses_tested_theme_colors() {
     assert!(focus.body.contains("outline: 2px solid var(--accent)"));
 }
 
+/// Check a quote's marked character is outlined in `--accent` (3:1, so
+/// it isn't told by color alone) and is `--text` on its tint, AA in every
+/// theme.
+#[test]
+fn a_quotation_s_marked_character_is_aa_and_outlined_in_every_theme() {
+    let rules = rules();
+    let mark = screen_rule(&rules, ".quotation-mark");
+    assert!(mark.body.contains("color: var(--text)"));
+    assert!(mark.body.contains("rgba(var(--accent-rgb), 0.18)"));
+    for selector in [".quotation-mark", ".quotation-mark.is-named"] {
+        let body = &screen_rule(&rules, selector).body;
+        let outline = declarations(body)
+            .into_iter()
+            .find(|(name, _)| name == "outline")
+            .map(|(_, value)| value)
+            .expect("an outline");
+        assert!(outline.ends_with("var(--accent)"), "{selector}: {outline}");
+    }
+    for (theme, props) in theme_palettes(&rules) {
+        let get = |name: &str| property(&props, name).to_owned();
+        let panel = get("--option-bg");
+        let marked = blend(&panel, &get("--accent-rgb"), 0.18);
+        let ratio = contrast_ratio(&get("--text"), &marked);
+        assert!(
+            ratio >= 4.5,
+            "{theme}: the marked character is {ratio:.2}:1"
+        );
+        let ratio = contrast_ratio(&get("--accent"), &panel);
+        assert!(ratio >= 3.0, "{theme}: its outline is {ratio:.2}:1");
+    }
+}
+
 /// The theme swatches in Aa are drawn from the theme definitions
 /// themselves, not from copied colors: one per theme, each previewing its
 /// theme through `[data-theme-preview]` (header.test.mjs checks Aa draws

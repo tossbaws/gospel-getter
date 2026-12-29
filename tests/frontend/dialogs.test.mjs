@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { backend, closeBridge, el, select, setUpdate, waitFor, withApp } from './harness.mjs';
+import { backend, closeBridge, el, select, settle, setUpdate, waitFor, withApp } from './harness.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'gospel-getter-dialogs-'));
 after(async () => {
@@ -73,6 +73,15 @@ const OPENERS = {
         app.click(el(app, 'export-choice-notes'));
         await app.idle(before, 'count_notes_export');
         return el(app, 'menu-toggle');
+    },
+    'quotation-overlay': async (app) => {
+        const from = el(app, 'ref-btn');
+        from.focus();
+        await app.key('k', { ctrlKey: true }, from);
+        app.type(app.searchInput(), '>check a quote');
+        await settle();
+        app.click(app.document.querySelector('#search-results .search-command'));
+        return from;
     },
     'import-overlay': async (app) => {
         const path = join(dir, 'backup.gospel-getter.json');
