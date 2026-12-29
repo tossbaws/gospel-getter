@@ -122,6 +122,11 @@
     <link data-trunk rel="inline" href="leptos-loader.js" type="js" />
 </head>
 <body>
+    <!-- The page's first Tab stop, shown only while it has focus: focus
+         goes to the active pane's passage (ui-leptos/src/clicks.rs).
+         Hidden until the pieces that answer it are there, as without them
+         it would only change the address. -->
+    <a id="skip-to-passage" class="skip-link" href="#reading-pane" hidden>Skip to passage</a>
     <!-- The page's banner landmark, by its role: the page keeps no header
          element (frontend_markup.rs, there_is_no_masthead). -->
     <div id="top-bar" class="top-bar" role="banner">

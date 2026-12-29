@@ -125,6 +125,7 @@ pub fn start() {
     bridge::export_shortcuts();
     // The overlays' one list, for the tests (`window.gospelGetterOverlays`).
     overlays::export();
+    clicks::offer_skip_link();
     // The rest in a task of its own, so the chapter is shown (painted)
     // before they mount.
     let rest = Closure::once_into_js(mount_the_rest);
