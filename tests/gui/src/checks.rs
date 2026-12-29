@@ -38,7 +38,9 @@
 //! scrolling on its own and the keys scrolling the active one (75,
 //! `split`), and as tabs on a narrow window and in reading mode, each
 //! keeping its place (76, `split`), and Open beside from a cross-reference
-//! preview, F6 switching panes (78, `split`); the app opened again while it's open,
+//! preview, F6 switching panes (78, `split`); Skip to passage, by Tab and
+//! Enter, in one pane and the second of two (82, `skip`);
+//! the app opened again while it's open,
 //! the second launch handing over and exiting (73, `instance`); and, last,
 //! the plain-text fallback (44, `reader`);
 //! screenshots in Chi Rho and Vellum (4, most taken by the other checks).
@@ -70,6 +72,7 @@ mod picker;
 mod place;
 mod reader;
 mod search;
+mod skip;
 mod split;
 mod startup;
 mod surfaces;
@@ -441,6 +444,7 @@ async fn shipped(
             checked!(SplitPanes, split_panes),
             checked!(SplitTabs, split_tabs),
             checked!(OpenBeside, open_beside),
+            checked!(SkipToPassage, skip_to_passage),
             checked!(MarginOpen, margin_open),
             checked!(SingleKeys, single_key_switch),
         ];
