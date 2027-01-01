@@ -4,6 +4,54 @@ What changed in each release of Gospel Getter, newest first. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.41.0] - 2027-01-01
+
+Check a quote against the Bible's text, search starting with the book
+you're reading, and find drafts of unsaved notes in the Library.
+
+### Added
+- **Check a quote…**, in the search box's commands, says whether a quote
+  matches a passage exactly. Paste the quote and give its reference and
+  translation: every letter, space and mark is compared. If it differs,
+  the first difference is highlighted in your quote and in the
+  translation, and a button opens the passage. It works offline, and your
+  quote isn't kept.
+- **Notes** in the Library lists the drafts of unsaved notes kept on this
+  computer, above your notes, when there are any. Each shows its passage,
+  whether it's a new note or changes to a saved one, how long ago you
+  typed it and the start of its text. **Continue** opens the passage and
+  the note with the draft's text in it, and **Discard** removes the draft,
+  with **Undo**. The tab's search box looks through your drafts too.
+  Drafts are kept as before: for 30 days, the newest 20, and not in
+  backups.
+- **Skip to passage**, for reading with the keyboard: press Tab when the
+  app opens and it shows at the top left. Enter then moves focus past the
+  top bar and the book list, to the first verse in view. With two passages
+  open, it goes to the active one.
+
+### Changed
+- A word search shows verses from the book you're reading first, in a
+  group of their own: the first 5, then a row that shows more of them. The
+  rest of the Bible follows. When that book has no match, the results are
+  as they were.
+
+### Security
+- On Linux, another program already running on your computer could stop
+  the app from noticing that you'd opened it a second time. Opening it
+  again then didn't bring its window forward, until you closed the app
+  and started it again. Such a program could also make the app use up to
+  3 GB of memory (RUSTSEC-2026-0724, RUSTSEC-2026-0740 and
+  RUSTSEC-2026-0741). The libraries that pass that message on are updated
+  to fix this. It couldn't read or change your notes or anything else you
+  keep in the app.
+
+Behind the scenes, the app's other building blocks are updated to their
+newest compatible versions. Nothing changes for you.
+
+No verse changes. Backups keep the same format. Updating keeps your
+bookmarks, highlights, notes, unsaved notes, findings, reading position
+and settings.
+
 ## [2.40.1] - 2026-12-23
 
 Fixes for unsaved notes that could be lost, for replacing your data from
