@@ -39,9 +39,11 @@ you're reading, and find drafts of unsaved notes in the Library.
 - On Linux, another program already running on your computer could stop
   the app from noticing that you'd opened it a second time. Opening it
   again then didn't bring its window forward, until you closed the app
-  and started it again (RUSTSEC-2026-0724). The library that passes that
-  message on is updated to fix it. This couldn't read or change your
-  notes or anything else you keep in the app.
+  and started it again. Such a program could also make the app use up to
+  3 GB of memory (RUSTSEC-2026-0724, RUSTSEC-2026-0740 and
+  RUSTSEC-2026-0741). The libraries that pass that message on are updated
+  to fix this. It couldn't read or change your notes or anything else you
+  keep in the app.
 
 Behind the scenes, the app's other building blocks are updated to their
 newest compatible versions. Nothing changes for you.
