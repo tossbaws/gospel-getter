@@ -54,8 +54,11 @@ can't see the release as an update.
 
    ```sh
    python3 tools/release/make_latest_json.py --version X.Y.Z \
-       --notes-file NOTES.md --assets bundle
+       --notes "..." --assets bundle
    ```
+
+   The notes are two sentences at most, what's new and that readers' data
+   carries over, because the app's update notice shows them as they are.
 
    Then write `previous.json` (below), into the bundle too, naming the
    release kept before this one, `vP.Q.R` (Latest until this one is
