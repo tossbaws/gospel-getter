@@ -250,7 +250,7 @@ mod tests {
                     "width",
                     "gospel-getter-width",
                     "normal",
-                    vec!["narrow", "normal", "wide", "fill"]
+                    vec!["narrow", "normal", "wide"]
                 ),
                 (
                     "layout",
@@ -298,6 +298,9 @@ mod tests {
             Some("beast-slayer")
         );
         assert!(!preferences::THEME.allows("monster-hunter"));
+        // Fill was a Width in 2.40 and 2.41.
+        assert_eq!(preferences::WIDTH.renamed_to("fill"), Some("wide"));
+        assert!(!preferences::WIDTH.allows("fill"));
         // "On" was the margin's in reading mode, before "Always".
         assert_eq!(preferences::MARGIN_NOTES.renamed_to("on"), Some("reading"));
         assert!(!preferences::MARGIN_NOTES.allows("on"));

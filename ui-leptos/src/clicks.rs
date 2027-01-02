@@ -32,10 +32,11 @@ use crate::surfaces;
 /// Everything a click on which is never navigation, nor a click away from
 /// a verse selection, besides the overlays (`overlays::holds`): the top bar
 /// (the translation, Aa, the ☰ menu, the reading-mode exit), the picker,
-/// the Library and the toast, which answer their own, and the second pane's
+/// the Library and the toast, which answer their own, the second pane's
 /// × (`pane::close_second`, which keeps the first pane's selection,
-/// GG32-14).
-const NOT_THE_READERS: &str = "#top-bar, #picker, #library-panel, #data-status, .pane-close";
+/// GG32-14), and the divider beside the notes (`divider`).
+const NOT_THE_READERS: &str =
+    "#top-bar, #picker, #library-panel, #data-status, .pane-close, .text-divider";
 
 /// The reader's own controls in the pane (the chapter's Cross references,
 /// its steps, a neighbor's heading, the lists' disclosures), which it

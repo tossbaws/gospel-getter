@@ -314,7 +314,10 @@ fn margin_notes_sit_beside_the_text_on_screen_only() {
     let empty = screen(".margin-notes-empty");
     assert!(empty.contains("color: var(--text);") && empty.contains("font-style: italic;"));
     let print = block_after(CSS, "@media print");
-    assert!(print.contains(".margin-notes, .margin-marker { display: none !important; }"));
+    assert!(
+        print
+            .contains(".margin-notes, .margin-marker, .text-divider { display: none !important; }")
+    );
 
     // Aa's one control, Off · In reading mode · Always, there in or out of
     // reading mode, M named as its key (no visible "(M)").
@@ -417,18 +420,21 @@ fn specificity_counts_as_the_cascade_does() {
 /// Where "Always" puts the margin beside the text, outside reading mode.
 const ALWAYS: &str = r#":root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split])"#;
 
+/// A length a piece declares (`pub const NAME: f64 = …;`), read from its
+/// source, so neither it nor the stylesheet's lengths move alone.
+fn length(piece_name: &str, name: &str) -> f64 {
+    let source = piece(piece_name);
+    let declared = format!("pub const {name}: f64 = ");
+    let from = source.find(&declared).expect(name) + declared.len();
+    let value = &source[from..from + source[from..].find(';').expect(name)];
+    value.parse().expect(name)
+}
+
 /// The room the stylesheet keeps beside the text for the margin, in rem, at
 /// its narrowest and its widest: margin_text.rs's MIN_WIDTH_REM and
-/// MAX_WIDTH_REM, each with its GAP_REM and EDGE_REM, read from its source.
-/// So neither the constants nor the stylesheet's lengths move alone.
+/// MAX_WIDTH_REM, each with its GAP_REM and EDGE_REM.
 fn margin_reserve() -> (f64, f64) {
-    let constant = |name: &str| -> f64 {
-        let source = piece("margin_text.rs");
-        let declared = format!("pub const {name}: f64 = ");
-        let from = source.find(&declared).expect(name) + declared.len();
-        let value = &source[from..from + source[from..].find(';').expect(name)];
-        value.parse().expect(name)
-    };
+    let constant = |name: &str| length("margin_text.rs", name);
     let beside = constant("GAP_REM") + constant("EDGE_REM");
     (
         constant("MIN_WIDTH_REM") + beside,
@@ -551,85 +557,116 @@ fn notes_beside_the_text_always_takes_reading_modes_shape_beside_the_sidebar() {
     }
 }
 
-/// Fill (Aa's Width) where the notes sit beside the text, "Always" or in
-/// reading mode: the text takes what the widest margin leaves, with no cap,
-/// and never less than Normal gives it (M1). Everywhere else (notes Off,
-/// Compare, two panes, print, the neighbors beside it) only Wide's columns
-/// apply to it: no other rule names it.
+/// The divider's split (`data-divider`, `--divider-text`), where the notes
+/// have their space beside the text and nowhere else: not with the notes
+/// Off, in Compare, with two panes open, or on paper, where the chosen
+/// Width's own columns apply. Its lengths are divider_text.rs's and
+/// margin_text.rs's, which work out the notes' side of it. GUI check 81 has
+/// the widths it comes to in the real app.
 #[test]
-fn fill_gives_the_text_the_room_the_notes_leave() {
+fn the_dividers_split_is_sized_from_the_notes_lengths() {
     let rules = rules();
-    let (least, most) = margin_reserve();
-    let html = custom_properties(&screen_rule(&rules, "html").body);
-    let normal = property(&html, "--reader-column");
-    let always = format!(r#"{ALWAYS}[data-width="fill"]"#);
-    let reading = r#":root[data-reader-mode="on"][data-width="fill"]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split])"#;
-    // A window this wide holds Normal's text, the narrowest margin, the
-    // page's padding on the left and a scroll bar (17px).
-    let holds_normal = normal.trim_end_matches("rem").parse::<f64>().unwrap() + least + 1.5;
-    assert!(holds_normal * 16.0 + 17.0 <= 65.0 * 16.0);
-    let reading_wide = "@media screen and (min-width: 65rem)";
+    let (least, _) = margin_reserve();
+    let edge = length("margin_text.rs", "EDGE_REM");
+    let gap = length("margin_text.rs", "GAP_REM");
+    let notes = length("divider_text.rs", "NOTES_MIN_REM");
+    let widest = length("margin_text.rs", "MAX_WIDTH_REM");
+    // Beside the widest notes the text gains what they give up; beside
+    // narrower ones, what's over their least.
+    let gain = widest - notes;
+    let kept = notes + edge;
+    let beside = least - gap;
+    let always = format!("{ALWAYS}[data-divider]");
+    let reading = r#":root[data-reader-mode="on"][data-divider]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split])"#;
     let expected = [
         (
-            "@media screen",
-            format!("{always} .container"),
-            "max-width: none;".to_owned(),
-        ),
-        (
-            "@media screen",
             format!("{always} .chapter-main"),
             format!(
-                "max-width: max(min({normal}, calc(100% - {least}rem)), calc(100% - {most}rem));"
+                "--unset: min(var(--reader-column), calc(100% - {least}rem)); \
+                 max-width: clamp( var(--column-min), var(--divider-text), \
+                 max(var(--unset), min(calc(100% - {kept}rem), calc(var(--unset) + {gain}rem))) );"
             ),
         ),
         (
-            reading_wide,
             format!("{reading} .container"),
             "max-width: none;".to_owned(),
         ),
         (
-            reading_wide,
+            format!("{reading} .reader-notice"),
+            "max-width: var(--reader-column); margin-left: auto; margin-right: auto;".to_owned(),
+        ),
+        (
             format!("{reading} .reading-row"),
             "justify-content: flex-start;".to_owned(),
         ),
         (
-            reading_wide,
             format!("{reading} .chapter-main"),
-            format!("max-width: max({normal}, calc(100% - {most}rem));"),
+            format!(
+                "--unset: min(var(--reader-column), 100%); \
+                 --beside: calc((100% - var(--unset)) / 2); \
+                 flex: none; margin-left: var(--beside); \
+                 width: clamp( clamp( min(var(--column-min), var(--unset)), \
+                 calc(var(--unset) - (var(--beside) - {beside}rem + 0.25px) * 10000), \
+                 var(--unset) ), var(--divider-text), \
+                 max(var(--unset), min(calc(var(--unset) + var(--beside) - {kept}rem), \
+                 calc(var(--unset) + {gain}rem))) );"
+            ),
         ),
     ];
-    let found: Vec<(&str, String, String)> = rules
+    let found: Vec<(String, String)> = rules
         .iter()
-        .filter(|r| r.selector.contains(r#"[data-width="fill"]"#) && r.at_rule.is_some())
-        .map(|r| {
-            (
-                r.at_rule.as_deref().unwrap_or_default(),
-                r.selector.clone(),
-                r.body.clone(),
+        .filter(|r| r.selector.contains("[data-divider]"))
+        .inspect(|r| {
+            assert_eq!(
+                r.at_rule.as_deref(),
+                Some("@media screen"),
+                "{}",
+                r.selector
             )
         })
+        .map(|r| (r.selector.clone(), r.body.clone()))
         .collect();
     assert_eq!(found, expected);
-    // Outside any at-rule: Wide's columns, shared, and nothing else.
-    let shared: Vec<&str> = rules
-        .iter()
-        .filter(|r| r.selector.contains("fill\"]") && r.at_rule.is_none())
-        .map(|r| r.selector.as_str())
-        .collect();
-    assert_eq!(
-        shared,
-        [r#":root[data-width="wide"], :root[data-width="fill"]"#]
+    assert_eq!((kept, gain, beside), (21.125, 8.0, 15.125));
+    assert!(
+        on_screen(&rules, ".text-divider").contains(&format!("width: {gap}rem;")),
+        "the whole gap is the handle"
     );
+
+    // What can be saved: from the text's least to the most any Width lets
+    // it have.
+    let html = custom_properties(&screen_rule(&rules, "html").body);
+    let wide = custom_properties(&screen_rule(&rules, r#":root[data-width="wide"]"#).body);
+    let rem = |value: &str| value.trim_end_matches("rem").parse::<f64>().unwrap();
+    assert_eq!(
+        preferences::DIVIDER_MIN_REM,
+        rem(property(&html, "--column-min"))
+    );
+    assert_eq!(
+        preferences::DIVIDER_MAX_REM,
+        rem(property(&wide, "--reader-column")) + gain
+    );
+
     // They outrank the rules they change, whatever their order.
     for (wins, over) in [
-        (&always, format!("{ALWAYS} .chapter-main")),
+        (always.as_str(), format!("{ALWAYS} .chapter-main")),
         (
-            &reading.to_owned(),
+            reading,
             r#":root[data-reader-mode="on"] .chapter-main"#.to_owned(),
         ),
     ] {
         assert!(specificity(&format!("{wins} .chapter-main")) > specificity(&over));
     }
+}
+
+/// The body of the `@media screen` rule for exactly `selector`.
+fn on_screen(rules: &[Rule], selector: &str) -> String {
+    rules
+        .iter()
+        .find(|r| r.at_rule.as_deref() == Some("@media screen") && r.selector == selector)
+        .unwrap_or_else(|| panic!("expected an `@media screen` rule for `{selector}`"))
+        .body
+        .clone()
 }
 
 /// A note open in place ("more"): a layer in the popovers' surface with a
@@ -4183,13 +4220,13 @@ fn the_selection_card_floats_over_the_text() {
     assert!(block_after(CSS, "@media print").contains(".selection-card"));
 }
 
-/// Aa's Width row: Narrow, Normal, Wide and Fill, as a labelled group of buttons
+/// Aa's Width row: Narrow, Normal and Wide, as a labelled group of buttons
 /// over a hidden <select> like line spacing, Normal by default (no
 /// attribute, so nothing changes for anyone who never chose). Normal keeps
 /// the widths the columns always had, 492px in three columns (the
 /// container's 1100px) and 732px in reading mode (its 780px); Narrow and
-/// Wide set both, and Fill sets what Wide does (its own rules are only for
-/// where the notes sit beside the text, `fill_gives_the_text_the_room_the_notes_leave`). It's a display setting the backup carries (`width`).
+/// Wide set both. It's a display setting the backup carries (`width`). A
+/// saved Fill (2.40 and 2.41) is Wide from the first frame.
 #[test]
 fn width_is_a_display_setting_in_aa() {
     assert_eq!(
@@ -4198,10 +4235,10 @@ fn width_is_a_display_setting_in_aa() {
             ("narrow".to_owned(), "Narrow".to_owned()),
             ("normal".to_owned(), "Normal".to_owned()),
             ("wide".to_owned(), "Wide".to_owned()),
-            ("fill".to_owned(), "Fill".to_owned()),
         ]
     );
     assert_eq!(script_preset("width-select").1, "normal");
+    assert!(HTML.contains("{ 'fill': 'wide' }"));
     assert!(HTML.contains(
         r#"<div id="width-choices" class="segmented" role="group" aria-labelledby="width-label"></div>"#
     ));
@@ -4236,11 +4273,7 @@ fn width_is_a_display_setting_in_aa() {
         [("narrow", 416.0, 592.0), ("wide", 592.0, 880.0)]
     {
         let root = format!(r#":root[data-width="{width}"]"#);
-        let selector = match width {
-            "wide" => format!(r#"{root}, :root[data-width="fill"]"#),
-            _ => root,
-        };
-        let rule = screen_rule(&rules, &selector);
+        let rule = screen_rule(&rules, &root);
         let props = custom_properties(&rule.body);
         assert_eq!(px(property(&props, "--column")), expected_column, "{width}");
         assert_eq!(

@@ -273,7 +273,7 @@ test('a chapter turn and any change of layout fold the open note', () =>
                 app.window.innerWidth += 10;
                 app.window.dispatchEvent(new app.window.Event('resize'));
             },
-            Width: () => choose('width-choices', 'fill'),
+            Width: () => choose('width-choices', 'wide'),
             'text size': () => app.click(app.document.getElementById('text-size-up')),
             'notes setting': () => choose('notes-beside-choices', 'reading'),
         };

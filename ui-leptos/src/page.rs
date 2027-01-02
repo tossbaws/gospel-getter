@@ -688,6 +688,7 @@ pub fn palette_state() -> PaletteState {
         layout: value_of("layout-select"),
         widths: choices("width-select"),
         width: value_of("width-select"),
+        divided: html_data("data-divider").is_some(),
         text_sizes: choices("text-size-select"),
         text_size: value_of("text-size-select"),
         themes: choices("theme-select"),

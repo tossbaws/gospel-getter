@@ -25,8 +25,9 @@
     <script>
         // The saved look, before the first frame: each saved setting as its
         // data attribute on <html> (none for its default), which the CSS
-        // keys off, then the book and chapter picker's shape, so the page
-        // is laid out for it from the start. Only that, and a retired
+        // keys off, then the text's width where the divider beside the
+        // notes was left, then the book and chapter picker's shape, so the
+        // page is laid out for it from the start. Only that, and a retired
         // setting carried over (below): the page's Rust pieces keep the
         // settings (ui-leptos/src/aa.rs) and the picker's shape
         // (ui-leptos/src/surfaces.rs) from then on, and without them the
@@ -52,7 +53,7 @@
                 ['gospel-getter-theme', 'theme', 'chi-rho', ['chi-rho', 'vellum', 'system', 'vaporwave', 'classic-dark', 'classic-light', 'matrix', 'beast-slayer', 'hot-pink'], { 'monster-hunter': 'beast-slayer' }],
                 ['gospel-getter-text-size', 'textSize', 'medium', ['small', 'medium', 'large', 'x-large'], {}],
                 ['gospel-getter-line-spacing', 'lineSpacing', 'normal', ['compact', 'normal', 'relaxed'], {}],
-                ['gospel-getter-width', 'width', 'normal', ['narrow', 'normal', 'wide', 'fill'], {}],
+                ['gospel-getter-width', 'width', 'normal', ['narrow', 'normal', 'wide'], { 'fill': 'wide' }],
                 ['gospel-getter-layout', 'layout', 'verses', ['verses', 'flowing'], {}],
                 ['gospel-getter-reader-mode', 'readerMode', 'off', ['off', 'on'], {}],
                 ['gospel-getter-compare', 'compare', 'off', ['off', 'on'], {}],
@@ -73,6 +74,16 @@
                 if (valid && value !== pref[2]) data[pref[1]] = value;
                 else delete data[pref[1]];
             });
+            // The divider's width for the text, in rem; anything it can't
+            // have saved is ignored (divider_width's rule).
+            var divider = null;
+            try {
+                divider = localStorage.getItem('gospel-getter-divider');
+            } catch (e) {}
+            if (/^\d{2}(\.\d{1,4})?$/.test(divider) && divider >= 25 && divider <= 63) {
+                data.divider = '';
+                document.documentElement.style.setProperty('--divider-text', divider + 'rem');
+            }
             // A sidebar on a window this wide, unless the reader hid it;
             // never in reading mode.
             var wide = !!(window.matchMedia && window.matchMedia('(min-width: 1200px)').matches);

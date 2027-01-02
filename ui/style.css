@@ -421,9 +421,9 @@ html {
        size in Literata (measured in WebKitGTK); Narrow is 416px (52)
        and Wide 592px (74). Reading mode's single column is wider:
        732px at Normal, as it has always been (92), with Narrow at
-       592px (74) and Wide at 880px (111). Fill is Wide, except
-       where the notes sit beside the text (see "Fill" below). The faded neighbors give
-       way first, down to --side-min, and the column only then, never
+       592px (74) and Wide at 880px (111). Where the notes sit
+       beside the text, the reader can set the split between them
+       (see "The divider" below). The faded neighbors give way first, down to --side-min, and the column only then, never
        below --column-min: 400px, 50 characters (see .chapter-side). */
     --column: 30.75rem;
     --reader-column: 45.75rem;
@@ -443,8 +443,7 @@ html {
     --reader-column: 37rem;
 }
 
-:root[data-width="wide"],
-:root[data-width="fill"] {
+:root[data-width="wide"] {
     --column: 37rem;
     --reader-column: 55rem;
 }
@@ -3839,9 +3838,9 @@ body {
    column gives up width for the narrowest (16.625rem, from 14rem),
    never below --column-min, under which margin.rs puts markers
    instead. Those are margin_text.rs's MIN_WIDTH_REM, MAX_WIDTH_REM,
-   GAP_REM and EDGE_REM: move them together, here and in Fill's
-   rules below; frontend_markup.rs works them out from those and
-   checks the selector. The shape is the same on a chapter with no
+   GAP_REM and EDGE_REM: move them together, here and in the
+   divider's rules below; frontend_markup.rs works them out from
+   those and checks the selector. The shape is the same on a chapter with no
    notes, so the text never jumps. Never in reading mode (its own
    rules), while comparing translations or with two panes open
    (their own layouts). */
@@ -3866,38 +3865,130 @@ body {
     }
 }
 
-/* Fill (Aa's Width) where the notes sit beside the text: the text
-   takes all the room they leave, however long its lines get (the
-   text size is the reader's knob for that), and never less than
-   Normal gives it. So the margin reaches its full width first
-   (30.625rem, as above) and the text has everything past that;
-   45.75rem is Normal's --reader-column, which Fill's own (Wide's)
-   hides here. With "Always" the text gives up width for the margin
-   at its narrowest, as Normal's does there. In reading mode Normal
-   never does, so neither does Fill; a window that can't hold
-   Normal's text and the narrowest margin (63.875rem, and a scroll
-   bar) has Wide's centered column. */
+/* The divider (ui-leptos/src/divider.rs): the text's width as the
+   reader set it (--divider-text, on <html>), wherever the notes have
+   their space beside it, on a chapter with none too. The pair's left
+   edge stays, and margin.rs ends the notes where they always do, so
+   the two trade width. It's worked out here, not there, so a saved
+   split is right in the first frame and as the window is resized:
+   from the width without it (--unset), never under --column-min, nor
+   past where the notes have 20rem left: 8rem more than it has beside
+   the widest notes, or all but 21.125rem (20rem and the edge) of the
+   room from its left edge. The lengths are divider_text.rs's: move
+   them together; frontend_markup.rs fails if they differ.
+
+   Reading mode's container is as wide as the text alone, so there it
+   takes the whole window and the text keeps its left edge by a margin
+   (--beside, what's left on each side of it). Where that can't hold
+   the narrowest notes (15.125rem, with the edge), markers stand in
+   for them and the Width applies: the steep slope takes the least
+   there up to --unset, with a quarter pixel's allowance for a window
+   that just holds them. */
 @media screen {
-    :root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split])[data-width="fill"] .container {
+    :root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split])[data-divider] .chapter-main {
+        --unset: min(var(--reader-column), calc(100% - 16.625rem));
+        max-width: clamp(
+            var(--column-min),
+            var(--divider-text),
+            max(var(--unset), min(calc(100% - 21.125rem), calc(var(--unset) + 8rem)))
+        );
+    }
+
+    :root[data-reader-mode="on"][data-divider]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .container {
         max-width: none;
     }
 
-    :root[data-margin-notes="always"]:not([data-reader-mode="on"]):not([data-compare="on"]):not([data-split])[data-width="fill"] .chapter-main {
-        max-width: max(min(45.75rem, calc(100% - 16.625rem)), calc(100% - 30.625rem));
-    }
-}
-
-@media screen and (min-width: 65rem) {
-    :root[data-reader-mode="on"][data-width="fill"]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .container {
-        max-width: none;
+    :root[data-reader-mode="on"][data-divider]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .reader-notice {
+        max-width: var(--reader-column);
+        margin-left: auto;
+        margin-right: auto;
     }
 
-    :root[data-reader-mode="on"][data-width="fill"]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .reading-row {
+    :root[data-reader-mode="on"][data-divider]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .reading-row {
         justify-content: flex-start;
     }
 
-    :root[data-reader-mode="on"][data-width="fill"]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .chapter-main {
-        max-width: max(45.75rem, calc(100% - 30.625rem));
+    :root[data-reader-mode="on"][data-divider]:not([data-margin-notes="off"]):not([data-compare="on"]):not([data-split]) .chapter-main {
+        --unset: min(var(--reader-column), 100%);
+        --beside: calc((100% - var(--unset)) / 2);
+        flex: none;
+        margin-left: var(--beside);
+        width: clamp(
+            clamp(
+                min(var(--column-min), var(--unset)),
+                calc(var(--unset) - (var(--beside) - 15.125rem + 0.25px) * 10000),
+                var(--unset)
+            ),
+            var(--divider-text),
+            max(var(--unset), min(calc(var(--unset) + var(--beside) - 21.125rem), calc(var(--unset) + 8rem)))
+        );
+    }
+
+    /* The gap between the two, all of it the handle. Above the notes'
+       and the text's scrims, which reach into the gap, and below a note
+       open in place (5) and the selection card (12). */
+    .text-divider {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 100%;
+        z-index: 1;
+        width: 1.5rem;
+        cursor: col-resize;
+        touch-action: none;
+    }
+
+    .text-divider::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: calc(50% - 0.5px);
+        width: 1px;
+        background: var(--accent-2);
+        opacity: 0;
+    }
+
+    /* The grip stays halfway down the window as the page scrolls. */
+    .text-divider-grip {
+        position: sticky;
+        top: calc(50vh - 20px);
+        display: block;
+        width: 4px;
+        height: 40px;
+        margin: 0 auto;
+        border-radius: var(--radius-s);
+        background: var(--accent-2);
+        opacity: 0.45;
+    }
+
+    .text-divider:hover::before,
+    .text-divider:focus-visible::before,
+    .is-dividing .text-divider::before {
+        opacity: 0.6;
+    }
+
+    .text-divider:hover .text-divider-grip,
+    .text-divider:focus-visible .text-divider-grip,
+    .is-dividing .text-divider-grip {
+        opacity: 1;
+    }
+
+    /* Focus: around the grip, which is always in view, not the column's
+       whole height, whose ends often aren't. */
+    .chapter-main > .text-divider:focus-visible {
+        outline: none;
+    }
+
+    .text-divider:focus-visible .text-divider-grip {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+    }
+
+    .is-dividing * {
+        cursor: col-resize !important;
+        -webkit-user-select: none !important;
+        user-select: none !important;
     }
 }
 
@@ -5427,7 +5518,8 @@ body {
     .modal-overlay,
     .update-banner,
     .margin-notes,
-    .margin-marker {
+    .margin-marker,
+    .text-divider {
         display: none !important;
     }
 

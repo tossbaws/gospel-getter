@@ -56,6 +56,7 @@ use crate::aa_text::Beside;
 use crate::bridge;
 use crate::card;
 use crate::clicks;
+use crate::divider;
 use crate::dom;
 use crate::dto::SelectionNote;
 use crate::findings_text::{self, FindingGroup};
@@ -191,6 +192,11 @@ fn findings_here(s: &InPane) -> Vec<FindingGroup> {
 /// one.
 pub fn relayout() {
     schedule();
+}
+
+/// Places the notes now, in the frame that moved the text (`divider`'s).
+pub fn place_now() {
+    place();
 }
 
 /// Places the notes in the next animation frame (one frame asked for at
@@ -364,6 +370,8 @@ fn place_in(pane: PaneId) {
         }
         with_pane(pane, |s| s.drawn = Some((generation, shown)));
     }
+    let beside = matches!(shown, Shown::Margin | Shown::Empty);
+    divider::sync(pane, column.as_ref(), beside);
     if let (Shown::Margin, Some(column)) = (shown, &column) {
         place_margin(pane, column);
     }
@@ -530,7 +538,8 @@ fn listen(pane: PaneId, target: &Element) {
 }
 
 /// The page's layout, as far as an open note cares: the window's size, the
-/// settings on `<html>` (its `data-` attributes) and the active pane. Not
+/// settings on `<html>` (its `data-` attributes, and the divider's width in
+/// its `style`) and the active pane. Not
 /// the column's own size: where the scroll bar takes room, a note opened
 /// past the page's end brings it in, and that must not fold the note.
 fn layout() -> String {
@@ -543,7 +552,7 @@ fn layout() -> String {
             html.get_attribute_names()
                 .iter()
                 .filter_map(|name| name.as_string())
-                .filter(|name| name.starts_with("data-"))
+                .filter(|name| name.starts_with("data-") || name == "style")
                 .map(|name| format!("{name}={}", html.get_attribute(&name).unwrap_or_default()))
                 .collect()
         })
@@ -658,7 +667,8 @@ fn place_margin(pane: PaneId, column: &HtmlElement) {
         return;
     };
     let rem = rem();
-    let Some(width) = text::width(room(column), rem) else {
+    let Some(width) = divider::notes_width(column).or_else(|| text::width(room(column), rem))
+    else {
         return;
     };
     let _ = aside

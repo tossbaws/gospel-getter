@@ -26,6 +26,8 @@ mod clicks;
 // page), shared with the backend, which compiles the same file.
 #[path = "../../shared/constants.rs"]
 pub mod constants;
+mod divider;
+mod divider_text;
 mod dom;
 mod dto;
 mod export_choice;
@@ -119,6 +121,8 @@ pub fn start() {
     // in, and drawn now, within this call).
     card::mount();
     margin::mount();
+    // The divider beside the notes: its keys before the dispatcher's.
+    divider::mount();
     reader::mount();
     // Back, Forward and Recent places hear boot's books.
     nav::mount();

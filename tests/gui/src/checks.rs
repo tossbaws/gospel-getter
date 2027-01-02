@@ -29,7 +29,7 @@
 //! notes beside the text "Always", outside reading mode, beside a text
 //! that never moves, and S opening and closing split view (69, `beside`);
 //! a long margin note's "more" opening it in place, over the note below it,
-//! with no card, and the Fill width (81, `margin_open`); a quotation
+//! with no card, and the divider dragged (81, `margin_open`); a quotation
 //! checked against its passage from the palette (82, `quotation`); the
 //! Library's Notes tab searched (64, `notes`) and a note's Markdown and
 //! references in the card, the Library and the margin, and Copy as

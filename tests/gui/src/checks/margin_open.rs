@@ -11,12 +11,16 @@
 //!   folds it.
 //! - The last verse's note, open, can be read to its end: the page scrolls
 //!   as far as its foot, where its "less" is.
-//! - The Fill width gives the text all the room past the widest margin,
-//!   and never less than Normal does: with the sidebar open, and in reading
-//!   mode, which has no sidebar and so has room to give.
+//! - The divider (ui-leptos/src/divider.rs), dragged with the pointer right
+//!   and left, stays under it, up to its limits: 25rem of text, and 20rem
+//!   of notes, or where it starts if they have less. The text's left edge
+//!   and the notes' right edge never move, nor does the verse at the top of
+//!   the page, and no notes overlap. It's saved as it's let go, and a
+//!   double-click puts it back and forgets it. With the sidebar open, and in
+//!   reading mode, whose text is laid out its own way.
 //!
-//! The notes are deleted after, and the settings and the window put back,
-//! whether or not the check passed.
+//! The notes are deleted after, and the settings, the divider and the
+//! window put back, whether or not the check passed.
 
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -28,11 +32,8 @@ use super::{Run, VISIBLE_JS};
 /// The screenshots check 81 takes (check 4 lists them).
 pub(super) const MARGIN_OPEN_SHOTS: [&str; 2] = [
     "81-margin-note-open-chi-rho.png",
-    "81-margin-fill-chi-rho.png",
+    "81-margin-divider-chi-rho.png",
 ];
-
-/// The widest the margin is drawn, in rem (`margin_text::MAX_WIDTH_REM`).
-const MAX_WIDTH_REM: f64 = 28.0;
 
 /// John 3's notes (first verse, last verse, words): the long one, the one
 /// it covers, and the chapter's last.
@@ -71,22 +72,29 @@ const NOTE_JS: &str = "const main = document.querySelector('#reading-pane .chapt
              selected: document.querySelectorAll('.verse-selected').length,
              card: !!card && visible(card), innerHeight: window.innerHeight, innerWidth: window.innerWidth };";
 
-/// Normal's text in rem (the stylesheet's `--reader-column`), the room the
-/// margin takes beside it at its narrowest and its widest (with its gap and
-/// edge), and the window from which reading mode has Fill, in px.
-const NORMAL_REM: f64 = 45.75;
-const LEAST_RESERVE_REM: f64 = 16.625;
-const MOST_RESERVE_REM: f64 = 30.625;
-const READING_FILL_PX: f64 = 1040.0;
+/// The least the divider leaves the text and the notes, in rem
+/// (`--column-min` and `divider_text::NOTES_MIN_REM`).
+const TEXT_MIN_REM: f64 = 25.0;
+const NOTES_MIN_REM: f64 = 20.0;
 
-/// The text's and the margin's widths and the row's they share, in rem.
-const WIDTHS_JS: &str =
-    "const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+/// The text, the notes and the divider between them as laid out, in px, the
+/// first verse under the bar, and whether any notes overlap.
+const DIVIDER_JS: &str = "const html = document.documentElement;
     const main = document.querySelector('#reading-pane .chapter-main');
-    const aside = main.querySelector('.margin-notes');
-    return { shown: window.gospelGetterMargin.shown(), text: main.getBoundingClientRect().width / rem,
-             row: main.parentElement.getBoundingClientRect().width / rem, innerWidth: window.innerWidth,
-             margin: aside ? aside.getBoundingClientRect().width / rem : null };";
+    const aside = main.querySelector('.margin-notes'), divider = main.querySelector('.text-divider');
+    const boxes = aside ? [...aside.querySelectorAll('.margin-note')].map((n) => n.getBoundingClientRect()) : [];
+    const bar = document.getElementById('top-bar').getBoundingClientRect().bottom;
+    const verse = [...main.querySelectorAll('.chapter-text > .verse')].find((v) => v.getBoundingClientRect().bottom > bar);
+    const text = main.getBoundingClientRect(), notes = aside && aside.getBoundingClientRect();
+    const handle = divider && divider.getBoundingClientRect();
+    return { shown: window.gospelGetterMargin.shown(), rem: parseFloat(getComputedStyle(html).fontSize),
+             left: text.left, text: text.width, notes: notes && notes.width, right: notes && notes.right,
+             divider: handle && handle.left + handle.width / 2, middle: Math.round((bar + window.innerHeight) / 2),
+             verse: verse && verse.dataset.verse, top: verse && verse.getBoundingClientRect().top,
+             overlap: boxes.some((b, i) => i > 0 && b.top < boxes[i - 1].bottom - 0.5),
+             saved: localStorage.getItem('gospel-getter-divider'), set: html.hasAttribute('data-divider'),
+             dragging: html.classList.contains('is-dividing'), selected: String(window.getSelection()),
+             innerWidth: window.innerWidth };";
 
 fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
@@ -109,9 +117,16 @@ impl Run<'_> {
         }
     }
 
-    /// Folds a note left open (it would take the first Escape below), then
-    /// puts everything else back as check 69 does.
+    /// Lets go of the divider and folds a note left open (it would take the
+    /// first Escape below), then puts everything else back as check 69 does:
+    /// choosing the Width again forgets the divider's split.
     async fn margin_open_clean_up(&mut self, left: &Left) -> Result<()> {
+        self.ui
+            .step("let go of the pointer", async {
+                self.ui.driver().action_chain().release().perform().await?;
+                Ok(())
+            })
+            .await?;
         self.ui
             .js(
                 "const open = document.querySelector('.margin-note.is-open .margin-note-more');
@@ -119,7 +134,15 @@ impl Run<'_> {
                 Vec::new(),
             )
             .await?;
-        self.beside_clean_up(left).await
+        self.beside_clean_up(left).await?;
+        self.ui
+            .wait(
+                "no divider's split left behind",
+                "const saved = localStorage.getItem('gospel-getter-divider');
+                 return [saved === null && !document.documentElement.hasAttribute('data-divider'), saved];",
+            )
+            .await?;
+        Ok(())
     }
 
     async fn margin_open_checked(&mut self, left: &mut Left) -> Result<String> {
@@ -214,12 +237,20 @@ impl Run<'_> {
         );
         self.margin_click_more(last, None, false).await?;
 
-        let widths = self.margin_fill().await?;
+        let beside = self.divider_dragged(true).await?;
+        self.reading_mode_on().await?;
+        self.two_frames().await?;
+        let reading = self.ui.js(DIVIDER_JS, Vec::new()).await?;
+        let reading = if reading["shown"] == "margin" {
+            self.divider_dragged(false).await?
+        } else {
+            "has no room for the margin in this window".to_owned()
+        };
         Ok(format!(
             "in a {} px window, \"more\" opened John 3:5's note in place ({:.0}px folded, {:.0}px open, \
              its top and the next note's the same), over the note below it, nothing selected and no card; \
              \"less\" and Escape folded it; John 3:36's note, {:.0}px open, could be scrolled to its end; \
-             {widths}",
+             the divider, dragged: {beside}; in reading mode it {reading}",
             open["innerWidth"],
             num(&folded["height"]),
             num(&open["height"]),
@@ -323,68 +354,154 @@ impl Run<'_> {
         Ok(seen)
     }
 
-    /// Fill against Normal, with the sidebar and in reading mode: what each
-    /// gives the text and the margin. Leaves the page in reading mode, for
-    /// the clean-up to leave.
-    async fn margin_fill(&mut self) -> Result<String> {
-        let normal = self.ui.js(WIDTHS_JS, Vec::new()).await?;
-        self.open_aa().await?;
-        self.aa_choose("width-choices", "width", "fill").await?;
-        self.close_with_escape("Aa", "aa-popover").await?;
-        self.margin_open_placed().await?;
-        let fill = self.ui.js(WIDTHS_JS, Vec::new()).await?;
-        let row = num(&fill["row"]);
-        let least = NORMAL_REM.min(row - LEAST_RESERVE_REM);
-        fill_is(&fill, least.max(row - MOST_RESERVE_REM))?;
-        ensure!(
-            num(&fill["text"]) >= num(&normal["text"]) - 0.05,
-            "Fill gives the text less than Normal does: {normal} then {fill}"
-        );
-        self.shot(
-            "screenshot: notes beside the text, Fill, Chi Rho",
-            MARGIN_OPEN_SHOTS[1],
-        )
-        .await;
-        let mut said = format!(
-            "Normal's text {:.1}rem beside {:.1}rem of margin, Fill's {:.1}rem beside {:.1}rem",
-            num(&normal["text"]),
-            num(&normal["margin"]),
-            num(&fill["text"]),
-            num(&fill["margin"])
-        );
-        self.reading_mode_on().await?;
+    /// Drags the divider right and left, by a little and past its limits
+    /// (module docs), then lets go and double-clicks it. With `shot`, takes
+    /// its screenshot, dragged left.
+    async fn divider_dragged(&mut self, shot: bool) -> Result<String> {
+        // Mid-chapter, so there's room to scroll either way.
+        self.ui
+            .js(
+                "document.querySelector('#reading-pane .chapter-main .verse[data-verse=\"16\"]').scrollIntoView();
+                 return null;",
+                Vec::new(),
+            )
+            .await?;
         self.two_frames().await?;
-        let reading = self.ui.js(WIDTHS_JS, Vec::new()).await?;
-        if num(&reading["innerWidth"]) >= READING_FILL_PX {
-            self.margin_open_placed().await?;
-            let reading = self.ui.js(WIDTHS_JS, Vec::new()).await?;
-            fill_is(
-                &reading,
-                NORMAL_REM.max(num(&reading["row"]) - MOST_RESERVE_REM),
-            )?;
-            said.push_str(&format!(
-                "; in reading mode Fill's {:.1}rem beside {:.1}rem",
-                num(&reading["text"]),
-                num(&reading["margin"])
-            ));
-        } else {
-            said.push_str("; a window too narrow for Fill in reading mode");
+        let rest = self.ui.js(DIVIDER_JS, Vec::new()).await?;
+        ensure!(
+            rest["shown"] == "margin" && !rest["divider"].is_null() && rest["set"] == false,
+            "no divider, or one already moved: {rest}"
+        );
+        let (rem, text, notes) = (num(&rest["rem"]), num(&rest["text"]), num(&rest["notes"]));
+        let least = TEXT_MIN_REM * rem;
+        let most = text + (notes - NOTES_MIN_REM * rem).max(0.0);
+        // WebDriver points at whole pixels; the divider keeps the distance
+        // it was taken hold of at.
+        let (from, y) = (num(&rest["divider"]).round(), num(&rest["middle"]) as i64);
+        self.ui
+            .step("take hold of the divider", async {
+                self.ui
+                    .driver()
+                    .action_chain()
+                    .move_to(from as i64, y)
+                    .click_and_hold()
+                    .perform()
+                    .await?;
+                Ok(())
+            })
+            .await?;
+        for (what, by) in [
+            ("right a little", 12.0),
+            ("right past its limit", most - text + 60.0),
+            ("left a little", -90.0),
+            ("left past its limit", least - text - 60.0),
+            ("back left of where it began", -150.0),
+        ] {
+            let x = (from + by).round();
+            self.ui
+                .step(&format!("drag the divider {what}"), async {
+                    self.ui
+                        .driver()
+                        .action_chain()
+                        .move_to(x as i64, y)
+                        .perform()
+                        .await?;
+                    Ok(())
+                })
+                .await?;
+            self.two_frames().await?;
+            let seen = self.ui.js(DIVIDER_JS, Vec::new()).await?;
+            let wanted = (text + x - from).clamp(least, most);
+            ensure!(
+                near(num(&seen["text"]), wanted),
+                "dragged {what}, the text should be {wanted:.1}px wide: {seen}, from {rest}"
+            );
+            ensure!(
+                near(num(&seen["divider"]) - num(&rest["divider"]), wanted - text),
+                "dragged {what}, the divider isn't where the pointer has it: {seen}, from {rest}"
+            );
+            for edge in ["left", "right"] {
+                ensure!(
+                    near(num(&seen[edge]), num(&rest[edge])),
+                    "dragged {what}, the {edge} edge moved: {seen}, from {rest}"
+                );
+            }
+            ensure!(
+                seen["verse"] == rest["verse"] && near(num(&seen["top"]), num(&rest["top"])),
+                "dragged {what}, the verse at the top moved: {seen}, from {rest}"
+            );
+            ensure!(
+                seen["overlap"] == false && seen["selected"] == "" && seen["dragging"] == true,
+                "dragged {what}, notes overlap, text is selected or the drag ended: {seen}"
+            );
         }
-        Ok(said)
+        if shot {
+            self.shot(
+                "screenshot: the divider dragged left, Chi Rho",
+                MARGIN_OPEN_SHOTS[1],
+            )
+            .await;
+        }
+        self.ui
+            .step("let go of the divider", async {
+                self.ui.driver().action_chain().release().perform().await?;
+                Ok(())
+            })
+            .await?;
+        let released = self
+            .ui
+            .wait(
+                "the divider let go, and saved",
+                &format!(
+                    "const seen = (() => {{ {DIVIDER_JS} }})();
+                     return [!seen.dragging && seen.saved !== null, seen];"
+                ),
+            )
+            .await?;
+        let saved: f64 = released["saved"].as_str().unwrap_or_default().parse()?;
+        ensure!(
+            near(saved * rem, num(&released["text"])),
+            "what's saved isn't what's shown: {released}"
+        );
+        let at = num(&released["divider"]).round() as i64;
+        self.ui
+            .step("double-click the divider", async {
+                self.ui
+                    .driver()
+                    .action_chain()
+                    .move_to(at, y)
+                    .double_click()
+                    .perform()
+                    .await?;
+                Ok(())
+            })
+            .await?;
+        self.ui
+            .wait(
+                "the divider to be forgotten",
+                &format!(
+                    "const seen = (() => {{ {DIVIDER_JS} }})();
+                     return [!seen.set && seen.saved === null, seen];"
+                ),
+            )
+            .await?;
+        self.two_frames().await?;
+        let reset = self.ui.js(DIVIDER_JS, Vec::new()).await?;
+        for name in ["left", "text", "notes", "right", "top"] {
+            ensure!(
+                near(num(&reset[name]), num(&rest[name])),
+                "double-clicked, {name} isn't what it was: {reset}, from {rest}"
+            );
+        }
+        Ok(format!(
+            "gave the text {least:.0}px to {most:.0}px ({text:.0}px to start with, beside {notes:.0}px of notes), \
+             both outer edges and verse {} where they were, and a double-click put it back",
+            rest["verse"].as_str().unwrap_or("?")
+        ))
     }
 }
 
-/// Fill's text is `expected` rem wide, and past Normal's only beside the
-/// margin at its widest.
-fn fill_is(seen: &Value, expected: f64) -> Result<()> {
-    let (text, margin) = (num(&seen["text"]), num(&seen["margin"]));
-    ensure!(
-        (text - expected).abs() <= 0.05,
-        "Fill's text should be {expected:.2}rem wide: {seen}"
-    );
-    ensure!(
-        text <= NORMAL_REM + 0.05 || (margin - MAX_WIDTH_REM).abs() <= 0.05,
-        "Fill widens the text before the margin is at its widest: {seen}"
-    );
-    Ok(())
+/// Within a pixel, the most a place kept by scrolling can be off.
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1.0
 }

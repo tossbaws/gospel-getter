@@ -96,6 +96,8 @@ The reader, the selection card and notes:
 - `card_text`: the card's markup and placement.
 - `margin`: the notes in the margin beside each pane's chapter, in reading mode or always (or markers in their place).
 - `margin_text`: whether the margin shows, where a margin note sits, how notes stack, and the margin's markup.
+- `divider`: the divider between the text and the margin: dragged or moved with the keys, kept on this computer, and forgotten when a Width is chosen.
+- `divider_text`: where the text and the margin sit without it, how far it goes, and where a pointer, a key or a saved width puts it.
 - `findings`: the AI-flagged findings an agent saved at the reader's request, in the margin and the Library, with Aa's switch for them.
 - `findings_text`: the findings' rules and markup.
 - `note_markdown`: a note's text as Markdown wherever it shows: the subset, everything else escaped, the references the backend found in it as links.

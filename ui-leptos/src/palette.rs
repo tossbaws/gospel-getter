@@ -48,6 +48,9 @@ pub struct PaletteState {
     pub layout: String,
     pub widths: Vec<Choice>,
     pub width: String,
+    /// The divider between the text and the notes has been moved: no Width is
+    /// in use, and choosing one goes back to its own split.
+    pub divided: bool,
     pub text_sizes: Vec<Choice>,
     pub text_size: String,
     pub themes: Vec<Choice>,
@@ -256,7 +259,7 @@ pub fn commands(state: &PaletteState) -> Vec<Command> {
             format!("Width: {}", o.label),
             "",
             "column measure",
-            in_use(o.value == state.width),
+            in_use(o.value == state.width && !state.divided),
             Run::Choice {
                 group: "width-choices",
                 value: o.value.clone(),
@@ -684,6 +687,7 @@ mod tests {
             layout: "verse".into(),
             widths: choices(&[("narrow", "Narrow"), ("wide", "Wide")]),
             width: "narrow".into(),
+            divided: false,
             text_sizes: choices(&[("small", "Small"), ("medium", "Medium"), ("large", "Large")]),
             text_size: "medium".into(),
             themes: choices(&[("chi-rho", "Chi Rho"), ("matrix", "Matrix")]),
@@ -874,6 +878,12 @@ mod tests {
         assert_eq!(reason(&list, "theme-matrix"), None);
         assert_eq!(reason(&list, "translation-kjv"), Some(IN_USE));
         assert_eq!(reason(&list, "text-medium"), Some(IN_USE));
+        assert_eq!(reason(&list, "width-narrow"), Some(IN_USE));
+        let divided = commands(&PaletteState {
+            divided: true,
+            ..john_3()
+        });
+        assert_eq!(reason(&divided, "width-narrow"), None, "the way back");
         assert_eq!(
             reason(&list, "export-notes"),
             Some("There are no notes yet")

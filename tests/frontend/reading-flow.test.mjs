@@ -450,14 +450,14 @@ test('the card works in reading mode', () =>
 
 const widthButton = (app, label) => [...$(app, 'width-choices').querySelectorAll('button')].find((b) => b.textContent === label);
 
-test('Width is a row in Aa: Narrow, Normal, Wide and Fill, Normal by default', () =>
+test('Width is a row in Aa: Narrow, Normal and Wide, Normal by default', () =>
     withApp({}, async (app) => {
         app.open('aa');
         const row = $(app, 'width-choices');
         assert.equal(row.getAttribute('role'), 'group');
         assert.equal($(app, row.getAttribute('aria-labelledby')).textContent, 'Width');
         assert.deepEqual([...row.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]),
-            [['Narrow', 'false'], ['Normal', 'true'], ['Wide', 'false'], ['Fill', 'false']]);
+            [['Narrow', 'false'], ['Normal', 'true'], ['Wide', 'false']]);
         assert.equal(app.document.documentElement.dataset.width, undefined, 'Normal is no attribute: nothing changes');
     }));
 
@@ -474,9 +474,6 @@ test('choosing a width applies it, and it’s remembered after a restart', async
     assert.equal(storage['gospel-getter-width'], 'wide');
     await withApp({ storage }, async (app) => {
         assert.equal(app.document.documentElement.dataset.width, 'wide');
-        app.click(widthButton(app, 'Fill'));
-        assert.equal(app.document.documentElement.dataset.width, 'fill');
-        assert.equal(app.storage()['gospel-getter-width'], 'fill');
         app.click(widthButton(app, 'Narrow'));
         assert.equal(app.document.documentElement.dataset.width, 'narrow');
         app.click(widthButton(app, 'Normal'));
@@ -484,7 +481,7 @@ test('choosing a width applies it, and it’s remembered after a restart', async
     });
 });
 
-for (const width of ['narrow', 'fill']) test(`Width survives a backup: ${width} exported, then imported into a fresh window`, async () => {
+for (const width of ['narrow', 'wide']) test(`Width survives a backup: ${width} exported, then imported into a fresh window`, async () => {
     const path = join(dir, `width-${width}.gospel-getter.json`);
     await withApp({ storage: { 'gospel-getter-width': width } }, async (app) => {
         await app.pick(path);

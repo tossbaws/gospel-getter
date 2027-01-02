@@ -79,13 +79,15 @@ choices! {
 }
 
 choices! {
-    /// The reading column's width (Aa's Width row). Fill gives the text all
-    /// the room the notes beside it leave, and is Wide where none are.
+    /// The reading column's width (Aa's Width row).
     Width {
         Narrow = "narrow", "Narrow";
         Normal = "normal", "Normal";
+        /// 2.40 and 2.41 also offered Fill and wrote it to their backups:
+        /// read as Wide, as [`WIDTH`]'s `renamed` reads a saved one. Move
+        /// both together.
+        #[serde(alias = "fill")]
         Wide = "wide", "Wide";
-        Fill = "fill", "Fill";
     }
 }
 
@@ -261,7 +263,7 @@ pub const WIDTH: Preference = Preference {
     key: "gospel-getter-width",
     fallback: "normal",
     values: Values::Choices(Width::CHOICES),
-    renamed: &[],
+    renamed: &[("fill", "wide")],
     select: Some("width-select"),
     file_name: Some("width"),
 };
@@ -405,6 +407,36 @@ pub const PREFERENCES: [Preference; 13] = [
     SPLIT,
 ];
 
+/// The local storage key of the divider between the text and the notes
+/// beside it (`ui-leptos/src/divider.rs`): the width the reader gave the
+/// text, in rem. Not one of [`PREFERENCES`], whose values are words: a
+/// length is checked by [`divider_width`] and shown as `<html>`'s
+/// `data-divider` with its `--divider-text`, which the stylesheet sizes the
+/// text from. This computer's, like the notes' setting: no backup carries
+/// it, as it's measured against this screen.
+pub const DIVIDER_KEY: &str = "gospel-getter-divider";
+
+/// The least and the most the divider can have given the text, in rem: the
+/// stylesheet's `--column-min`, and Wide's `--reader-column` with what the
+/// notes give up between their widest and the divider's stop
+/// (`divider_text::NOTES_MIN_REM`). frontend_markup.rs works both out.
+pub const DIVIDER_MIN_REM: f64 = 25.0;
+pub const DIVIDER_MAX_REM: f64 = 63.0;
+
+/// The text's width saved under [`DIVIDER_KEY`], in rem, if `value` is one
+/// the divider could have saved: two digits, with up to four decimals, in
+/// range. The pre-paint script asks the same before the first frame.
+pub fn divider_width(value: &str) -> Option<f64> {
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let (whole, decimals) = value.split_once('.').unwrap_or((value, "0"));
+    let written =
+        whole.len() == 2 && digits(whole) && (1..=4).contains(&decimals.len()) && digits(decimals);
+    value
+        .parse()
+        .ok()
+        .filter(|width| written && (DIVIDER_MIN_REM..=DIVIDER_MAX_REM).contains(width))
+}
+
 /// The setting the page calls `name`.
 pub fn by_name(name: &str) -> Option<&'static Preference> {
     PREFERENCES.iter().find(|p| p.name == name)
@@ -424,7 +456,8 @@ pub const WIDE_QUERY: &str = "(min-width: 1200px)";
 /// as it stands there (indented for its place). It applies what's saved
 /// as each setting's data attribute on `<html>` before the first frame
 /// (renamed values under their new names, anything else unknown as the
-/// default), then the picker's shape: `data-wide` on a wide window, and
+/// default), then the divider's ([`DIVIDER_KEY`]), then the picker's shape:
+/// `data-wide` on a wide window, and
 /// `data-picker="sidebar"` while the sidebar shows there. First, it retires
 /// Compare's Notes ([`RETIRED_COMPARE_NOTES_KEY`]), so the page never
 /// shows a frame laid out for it: its only writes.
@@ -462,8 +495,9 @@ pub fn prepaint_script() -> String {
         r"    <script>
         // The saved look, before the first frame: each saved setting as its
         // data attribute on <html> (none for its default), which the CSS
-        // keys off, then the book and chapter picker's shape, so the page
-        // is laid out for it from the start. Only that, and a retired
+        // keys off, then the text's width where the divider beside the
+        // notes was left, then the book and chapter picker's shape, so the
+        // page is laid out for it from the start. Only that, and a retired
         // setting carried over (below): the page's Rust pieces keep the
         // settings (ui-leptos/src/aa.rs) and the picker's shape
         // (ui-leptos/src/surfaces.rs) from then on, and without them the
@@ -497,6 +531,16 @@ pub fn prepaint_script() -> String {
                 if (valid && value !== pref[2]) data[pref[1]] = value;
                 else delete data[pref[1]];
             }});
+            // The divider's width for the text, in rem; anything it can't
+            // have saved is ignored (divider_width's rule).
+            var divider = null;
+            try {{
+                divider = localStorage.getItem('{DIVIDER_KEY}');
+            }} catch (e) {{}}
+            if (/^\d{{2}}(\.\d{{1,4}})?$/.test(divider) && divider >= {DIVIDER_MIN_REM} && divider <= {DIVIDER_MAX_REM}) {{
+                data.divider = '';
+                document.documentElement.style.setProperty('--divider-text', divider + 'rem');
+            }}
             // A sidebar on a window this wide, unless the reader hid it;
             // never in reading mode.
             var wide = !!(window.matchMedia && window.matchMedia('{WIDE_QUERY}').matches);
