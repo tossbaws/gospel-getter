@@ -631,6 +631,9 @@ pub fn apply_preferences(values: &JsValue) -> Result<bool, JsValue> {
             if *pref == preferences::COMPARE_WITH && prefs::shown(pref).as_deref() != Some(&value) {
                 compare_changed = true;
             }
+            if *pref == preferences::WIDTH && prefs::value(pref) != value {
+                crate::divider::reset();
+            }
             prefs::set(pref, &value);
             if prefs::stored(pref).as_deref() != Some(&value) {
                 persisted = false;
@@ -828,6 +831,11 @@ pub fn mount() {
             if let (Some(btn), Some(select)) = (button_hit(&event), select(id))
                 && let Some(value) = data_value(&btn)
             {
+                // The Width chosen already is chosen again to have its own
+                // split back.
+                if *pref == preferences::WIDTH {
+                    crate::divider::reset();
+                }
                 choose(&select, &value);
             }
         });

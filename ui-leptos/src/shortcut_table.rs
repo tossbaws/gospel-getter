@@ -81,6 +81,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut { id: "reader-exit", group: "Text & display", keys: &[&["Esc"]], aria: "Escape", does: "Leave reading mode", handles: &["Escape"] },
     Shortcut { id: "notes-beside", group: "Text & display", keys: &[&["M"]], aria: "M", does: "Notes beside the text, on or off where you are", handles: &["m", "M"] },
     Shortcut { id: "fold-note", group: "Text & display", keys: &[&["Esc"]], aria: "Escape", does: "Fold a note open beside the text", handles: &["Escape"] },
+    Shortcut { id: "divider", group: "Text & display", keys: &[&["←"], &["→"]], aria: "ArrowLeft ArrowRight", does: "Move the divider beside the notes, when it has focus (Home and End to its limits, Enter to reset)", handles: &["ArrowLeft", "ArrowRight", "Home", "End", "Enter"] },
     Shortcut { id: "back", group: "History", keys: &[&["Alt", "←"]], aria: "Alt+ArrowLeft", does: "Back to the passage you jumped from", handles: &["ArrowLeft"] },
     Shortcut { id: "forward", group: "History", keys: &[&["Alt", "→"]], aria: "Alt+ArrowRight", does: "Forward again", handles: &["ArrowRight"] },
 ];

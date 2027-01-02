@@ -223,8 +223,10 @@ const ROW_MARKS: &str = ".reading-row .chapter-heading, .reading-row .chapter-he
 const HEADING: &str = ".chapter-main .chapter-heading";
 
 /// What follows the chapter's verses: its end's buttons, Copy chapter…
-/// and its lists.
-const AFTER_THE_VERSES: &str = ".chapter-main > .chapter-end, .chapter-main > .chapter-end ~ *";
+/// and its lists; not the divider beside the notes, which runs down the
+/// whole chapter.
+const AFTER_THE_VERSES: &str = ".chapter-main > .chapter-end, \
+     .chapter-main > .chapter-end ~ :not(.text-divider)";
 
 /// The marks a reading place can be in `pane`, in order.
 fn place_marks(pane: PaneId) -> Vec<HtmlElement> {
@@ -280,7 +282,7 @@ struct PaintedLayout {
 
 /// The reader's place in `pane` as it's laid out now, if anything of the
 /// chapter reaches below the bar.
-fn reading_place(pane: PaneId) -> Option<Place> {
+pub fn reading_place(pane: PaneId) -> Option<Place> {
     let bar = pane.scroller().view()?.top;
     let (mark, top) = first_reaching_below(bar, place_marks(pane))?;
     Some(Place {
