@@ -4,6 +4,31 @@ What changed in each release of Gospel Getter, newest first. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.41.1] - 2027-01-02
+
+A divider between the text and your notes, in place of the **Fill**
+width.
+
+### Added
+- Where your notes sit beside the text (with **Notes beside the text** on
+  **Always**, or in reading mode), drag the divider between them to give
+  either more room. A small grip marks it. The outer edges stay where they
+  are, you keep your place in the chapter, and the text and the notes each
+  keep a readable width. Double-click the divider to put it back; Esc
+  cancels a drag.
+- With the keyboard, press Tab to reach the divider. Left and Right move
+  it, Home and End go to its limits, and Enter resets it.
+- The split is remembered on this computer, in reading mode and out of it,
+  and isn't in backups. Choosing a **Width** under **Aa** forgets it.
+
+### Removed
+- The **Fill** width. If you used it, the app opens in **Wide**, and a
+  backup with Fill in it imports as Wide.
+
+No verse changes. Backups keep the same format. Updating keeps your
+bookmarks, highlights, notes, unsaved notes, findings, reading position
+and settings.
+
 ## [2.41.0] - 2027-01-01
 
 Check a quote against the Bible's text, search starting with the book
